@@ -1,0 +1,206 @@
+/* ==========================================================================
+   womp.com design tokens (extracted 2026-11-17 from the live homepage)
+   Source system: "kui" component library built on Radix Colors.
+   Values below are resolved (calc() already computed). Scaling factor = 1,
+   radius factor = 2.
+   ========================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@100..800&display=swap");
+
+:root {
+  /* ---------- Font families ---------- */
+  --font-body:    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-heading: "Inter Tight", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600; /* headings (Inter Tight) */
+  --font-weight-bold: 700;     /* <strong> in body copy (Inter) */
+
+  /* ---------- Type scale (size / line-height / letter-spacing) ---------- */
+  --font-size-1: 12px;  --line-height-1: 16px;  --letter-spacing-1: 0em;
+  --font-size-2: 14px;  --line-height-2: 20px;  --letter-spacing-2: 0em;
+  --font-size-3: 16px;  --line-height-3: 24px;  --letter-spacing-3: 0em;
+  --font-size-4: 18px;  --line-height-4: 26px;  --letter-spacing-4: -0.005em;
+  --font-size-5: 20px;  --line-height-5: 28px;  --letter-spacing-5: -0.0075em;
+  --font-size-6: 24px;  --line-height-6: 32px;  --letter-spacing-6: -0.01em;
+  --font-size-7: 32px;  --line-height-7: 40px;  --letter-spacing-7: -0.015em;
+  --font-size-8: 44px;  --line-height-8: 52px;  --letter-spacing-8: -0.02em;
+  --font-size-9: 64px;  --line-height-9: 70px;  --letter-spacing-9: -0.025em;
+
+  /* ---------- Spacing ---------- */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+  --space-11: 96px;
+  --space-12: 128px;
+
+  /* Section vertical padding (data-size 1–4) */
+  --section-pad-1: 24px;
+  --section-pad-2: 40px;
+  --section-pad-3: 64px;
+  --section-pad-4: 80px;
+
+  /* Layout */
+  --container-gutter: 40px;        /* 24px below 1024px */
+  --grid-columns: 12;
+  --grid-gap: 8px;
+  --header-height: 64px;           /* +1px bottom border */
+  --dot-pitch: 18px;
+
+  /* ---------- Radius (factor 2) ---------- */
+  --radius-0: 0px;
+  --radius-1: 12px;
+  --radius-2: 16px;
+  --radius-3: 20px;
+  --radius-4: 24px;
+  --radius-5: 32px;
+  --radius-6: 40px;
+  --radius-7: 48px;
+  --radius-8: 56px;
+  --radius-9: 64px;
+  --radius-10: 80px;
+  --radius-full: 9999px;
+  --radius-control-1: 14px;  /* 28px control */
+  --radius-control-2: 16px;  /* 32px control */
+  --radius-control-3: 20px;  /* 40px control */
+  --radius-control-4: 24px;  /* 48px control */
+  --radius-surface-1: 16px;
+  --radius-surface-2: 20px;
+  --radius-surface-3: 24px;
+  --radius-surface-4: 28px;
+  --radius-overlay-1: 20px;
+  --radius-overlay-2: 24px;
+  --radius-overlay-3: 28px;
+  --radius-overlay-4: 32px;
+
+  /* ---------- Neutral scale (accent = gray, so accent-N == neutral-N) ---------- */
+  --neutral-1: #fcfcfc;
+  --neutral-2: #f9f9f9;
+  --neutral-3: #f0f0f0;
+  --neutral-4: #e8e8e8;
+  --neutral-5: #e0e0e0;
+  --neutral-6: #d9d9d9;
+  --neutral-7: #cecece;
+  --neutral-8: #bbbbbb;
+  --neutral-9: #8d8d8d;
+  --neutral-10: #838383;
+  --neutral-11: #646464;
+  --neutral-12: #202020;
+
+  --neutral-a1: #00000003;
+  --neutral-a2: #00000006;
+  --neutral-a3: #0000000f;
+  --neutral-a4: #00000017;
+  --neutral-a5: #0000001f;
+  --neutral-a6: #00000026;
+  --neutral-a7: #00000031;
+  --neutral-a8: #00000044;
+  --neutral-a9: #00000072;
+  --neutral-a10: #0000007c;
+  --neutral-a11: #0000009b;
+  --neutral-a12: #000000df;
+
+  --black-a3: #00000026;
+  --white-a4: #ffffff33;
+  --white-a11: #ffffffe6;
+
+  /* ---------- Semantic colors ---------- */
+  --color-page: #ffffff;
+  --color-surface: #ffffff;
+  --color-ground: #fcfcfc;
+  --color-text: #202020;
+  --color-border: #d9d9d9;
+  --color-overlay: #00000066;
+  --color-track: #e8e8e8;
+  --color-track-hover: #e0e0e0;
+  --color-track-active: #d9d9d9;
+  --field-fill: #ffffff;
+  --field-fill-hover: #f9f9f9;
+
+  --accent-solid: #202020;           /* primary button fill */
+  --accent-solid-contrast: #fcfcfc;  /* primary button text */
+  --accent-solid-hover-filter: contrast(.88) saturate(1.1) brightness(1.1);
+  --accent-solid-active-filter: brightness(.92);
+  --focus-8: #bbbbbb;
+
+  /* Brand / highlight colors actually used on the homepage */
+  --highlight-mark: #009eff2a;                       /* blue-a4, <mark> in testimonial */
+  --cta-glow: radial-gradient(75% 120% at 50% 118%, rgba(0, 14, 255, .145) 0%, rgba(0, 17, 238, .06) 42%, rgba(0, 0, 0, .01) 72%);
+  --cta-dots: radial-gradient(circle, rgba(0, 0, 0, .267) 1px, transparent 1.25px);
+  --media-overlay: linear-gradient(to top, rgba(0,0,0,.88) 0%, rgba(0,0,0,.5) 38%, rgba(0,0,0,0) 78%);
+
+  /* Radix hues referenced by brand CTAs (defined, used by .brand-cta/.neon-cta) */
+  --blue-9: #0090ff;
+  --violet-9: #6e56cf;
+  --pink-9: #d6409f;
+
+  /* ---------- Elevation ---------- */
+  --shadow-1: inset 0 1px 1px #0000001f, inset 0 2px 4px #0000000f;
+  --shadow-2: 0 1px 2px #0000001a, 0 5px 14px -4px #0000001a, 0 12px 30px -8px #00000017;
+  --shadow-3: 0 1px 2px #0000001a, 0 8px 22px -6px #0000001a, 0 18px 48px -14px #00000017;
+  --shadow-4: 0 1px 2px #0000001a, 0 24px 64px -12px #0000001c;
+  --shadow-5: 0 1px 2px #0000001a, 0 12px 32px -8px #0000001c, 0 32px 80px -16px #0000001a;
+  --shadow-6: 0 1px 2px #0000001a, 0 16px 40px -10px #0000001f, 0 40px 100px -20px #0000001f;
+  --control-chrome: inset 0 0 0 1px #00000014, 0 1px 2px #0000000a, 0 4px 14px -4px #00000014;
+  --control-chrome-active: inset 0 0 0 1px #0000001a, 0 1px 1px #0000000a;
+  --field-chrome: inset 0 0 0 1px #00000014, 0 1px 2px #0000000a;
+  --surface-chrome: 0 1px 2px #0000001a, 0 24px 64px -12px #0000001c;
+  --floating-chrome: 0 1px 2px #0000001a, 0 8px 22px -6px #0000001a, 0 18px 48px -14px #00000017;
+  --grip-chrome: 0 1px 2px #00000029, 0 2px 6px -1px #0000002e;
+
+  /* ---------- Focus ---------- */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+  /* ---------- Motion ---------- */
+  --dur-nav: .15s;         /* nav hover, chevron rotate, skip-link */
+  --dur-outline: .16s;     /* prompt-card outline */
+  --dur-overlay: .2s;      /* media overlay fade, accordion */
+  --dur-media: .25s;       /* image zoom, step opacity */
+  --ease-out: ease-out;
+  --marquee-duration: 30s; /* linear, infinite, translateX(0 → -50%) */
+}
+
+/* ---------- Breakpoints (mobile-first, min-width) ----------
+   xs  520px   sm  768px   md  1024px   lg  1280px   xl  1640px
+   Also: (hover: hover), (pointer: coarse), (prefers-reduced-motion: reduce),
+         (forced-colors: active), (prefers-contrast: more)
+*/
+@media (max-width: 1023.98px) {
+  :root { --container-gutter: 24px; }
+}
+
+/* ---------- Dark theme (used by the footer: .kui-theme.dark) ---------- */
+.dark, .dark-theme {
+  --neutral-1: #111111;
+  --neutral-2: #191919;
+  --neutral-3: #222222;
+  --neutral-4: #2a2a2a;
+  --neutral-5: #313131;
+  --neutral-6: #3a3a3a;
+  --neutral-7: #484848;
+  --neutral-8: #606060;
+  --neutral-9: #6e6e6e;
+  --neutral-10: #7b7b7b;
+  --neutral-11: #b4b4b4;
+  --neutral-12: #eeeeee;
+
+  --color-page: #111111;
+  --color-surface: #191919;
+  --color-text: #eeeeee;
+  --color-border: #3a3a3a;
+
+  --accent-solid: #eeeeee;
+  --accent-solid-contrast: #111111;
+  --accent-solid-hover-filter: contrast(.88) saturate(1.3) brightness(1.18);
+  --focus-8: #606060;
+}

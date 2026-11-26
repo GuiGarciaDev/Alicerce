@@ -1,0 +1,69 @@
+# Alicerce
+
+Open-source floor plan editor with a live 3D view and a construction budget.
+Draw walls (straight or curved), add doors and windows, and Alicerce detects the rooms,
+measures them (e.g. "Bedroom — 16 m²") and estimates the cost (e.g. floor 89 m² × R$ 56,00/m²).
+
+> PT-BR: Editor de plantas baixas open source com vista 3D e orçamento de obra.
+> Desenhe paredes (retas ou curvas), coloque portas e janelas, e o Alicerce detecta os cômodos,
+> calcula as áreas e estima o custo.
+
+## Features
+
+- 2D editor: walls with snapping (grid, corners, 45° angles, T-junctions), typed exact lengths, curved walls
+- Automatic room detection from closed walls, plus hand-drawn rooms
+- Usable area (inside the wall faces) and built area per room / floor
+- Doors and windows cut into walls (2D symbols + 3D openings)
+- Multiple floors with show/hide, and the floor below shown as a guide
+- Live 3D view (React Three Fiber), view-only
+- Budget by material and by room, with waste %, editable prices and opening-deduction rules
+- Undo/redo, autosave in the browser, save/open `.alicerce.json` files
+- Portuguese (BR) and English (US)
+
+## Getting started
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm test         # geometry, room detection and cost tests
+npm run build
+```
+
+## Shortcuts
+
+| Key | Tool |
+|---|---|
+| V | Select / move |
+| W | Wall (type a number + Enter for an exact length, Esc to stop) |
+| C | Curved wall |
+| D / J | Door / Window |
+| R | Manual room |
+| H or Space + drag | Pan |
+| Shift | Hold to turn snapping off |
+| Del | Delete selection |
+| Ctrl+Z / Ctrl+Y | Undo / Redo |
+
+## Project structure
+
+```
+src/
+  core/        pure TypeScript: data model, geometry, wall graph, room detection, costs (unit-tested)
+  store/       Zustand store with undo/redo and local persistence
+  editor2d/    SVG editor and snapping
+  viewer3d/    React Three Fiber scene built from the plan
+  ui/          panels, controls, styles (tokens.css holds the design tokens)
+  i18n/        pt-BR and en-US messages
+```
+
+The plan is one JSON document (`src/core/types.ts`); the 2D editor and 3D viewer are just two
+views of it. All lengths are in meters. Plan (x, y) maps to three.js (x, z).
+
+## Known limitations
+
+- Doors and windows only go on straight walls.
+- Curved walls don't split other walls where they cross them (draw them corner-to-corner).
+- Prices are example values for planning, not quotes.
+
+## License
+
+MIT
