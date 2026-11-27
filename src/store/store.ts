@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { produce } from "immer";
 import type { Id, Plan } from "../core/types";
-import { createPlan, normalizeOpenings } from "../core/plan";
+import { createPlan, normalizeOpenings, uid } from "../core/plan";
 import { syncRooms } from "../core/rooms";
 import { examplePlan } from "../core/example";
 import { translate, type Locale } from "../i18n/messages";
@@ -49,6 +49,19 @@ interface State {
   notice: { text: string; at: number } | null;
   notify: (text: string) => void;
 
+  /** Id of the open project in the browser's project list. */
+  projectId: Id;
+  /** The plan as last written to the project list (autosave skips it). */
+  savedPlan: Plan | null;
+  /** Bumped whenever the project list changes, so open lists reload. */
+  projectsVersion: number;
+  projectsOpen: boolean;
+  setProjectsOpen: (open: boolean) => void;
+  markSaved: (plan: Plan) => void;
+  bumpProjects: () => void;
+  /** Open a plan as a project: resets undo history, selection and view. */
+  openPlan: (plan: Plan, projectId?: Id) => void;
+
   /** Change the plan. Rooms are re-synced after every change. */
   apply: (fn: (draft: Plan) => void, opts?: { transient?: boolean }) => void;
   startGesture: () => void;
@@ -61,7 +74,6 @@ interface State {
   setLocale: (l: Locale) => void;
   setActiveLevel: (id: Id) => void;
   select: (items: Item | Item[] | null, mode?: SelectMode) => void;
-  replacePlan: (p: Plan) => void;
   newPlan: () => void;
   requestFit: () => void;
 }
@@ -95,6 +107,28 @@ export const useStore = create<State>()(
       fitRequest: 0,
       notice: null,
       notify: (text) => set({ notice: { text, at: Date.now() } }),
+
+      projectId: uid("p"),
+      savedPlan: null,
+      projectsVersion: 0,
+      projectsOpen: false,
+      setProjectsOpen: (projectsOpen) => set({ projectsOpen }),
+      markSaved: (savedPlan) => set({ savedPlan }),
+      bumpProjects: () => set({ projectsVersion: get().projectsVersion + 1 }),
+      openPlan: (p, projectId = uid("p")) => {
+        const next = withRooms(p, get().locale);
+        set({
+          plan: next,
+          projectId,
+          savedPlan: next,
+          past: [],
+          future: [],
+          gestureBase: null,
+          selection: [],
+          activeLevelId: next.levels[0].id,
+          fitRequest: get().fitRequest + 1,
+        });
+      },
 
       apply: (fn, opts) => {
         const { plan, locale, past, gestureBase, selection } = get();
@@ -142,21 +176,16 @@ export const useStore = create<State>()(
         }
         set(next.length ? { selection: next, tab: "properties" } : { selection: next });
       },
-      replacePlan: (p) => {
-        const { plan, past, locale } = get();
-        const next = withRooms(p, locale);
-        set({ plan: next, past: [...past, plan].slice(-HISTORY_LIMIT), future: [], selection: [], activeLevelId: next.levels[0].id, fitRequest: get().fitRequest + 1 });
-      },
       newPlan: () => {
         const { locale } = get();
-        get().replacePlan(createPlan(locale === "pt-BR" ? "Nova planta" : "New plan", translate(locale, "level.default")));
+        get().openPlan(createPlan(locale === "pt-BR" ? "Nova planta" : "New plan", translate(locale, "level.default")));
       },
       requestFit: () => set({ fitRequest: get().fitRequest + 1 }),
     }),
     {
       name: "alicerce.v1",
       version: 1,
-      partialize: (s) => ({ plan: s.plan, locale: s.locale, layout: s.layout, activeLevelId: s.activeLevelId }),
+      partialize: (s) => ({ plan: s.plan, locale: s.locale, layout: s.layout, activeLevelId: s.activeLevelId, projectId: s.projectId }),
       merge: (persisted, current) => {
         const p = persisted as Partial<State> | undefined;
         if (!p?.plan || p.plan.schemaVersion !== 1) return current;

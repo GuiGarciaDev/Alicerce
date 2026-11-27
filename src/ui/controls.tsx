@@ -71,6 +71,10 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     download: <path {...p} d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
     upload: <path {...p} d="M12 20V9M7 14l5-5 5 5M5 4h14" />,
     sparkle: <path {...p} d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
+    folder: <path {...p} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />,
+    close: <path {...p} d="M6 6l12 12M18 6L6 18" />,
+    pencil: <path {...p} d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />,
+    copy: <><rect {...p} x="8" y="8" width="12" height="12" rx="2" /><path {...p} d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2" /></>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>{paths[name]}</svg>;
 }

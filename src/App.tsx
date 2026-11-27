@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Editor2D } from "./editor2d/Editor2D";
 import { Viewer3D } from "./viewer3d/Viewer3D";
 import { useStore, type Layout, type Tab, type Tool } from "./store/store";
-import { deleteSelection, exportPlanFile, importPlanFile, selectAllOnLevel } from "./store/actions";
-import { examplePlan } from "./core/example";
+import { deleteSelection, exportPlanFile, selectAllOnLevel } from "./store/actions";
+import { importProjectFile, newExampleProject, newProject } from "./store/projects";
+import { ProjectsDialog } from "./ui/ProjectsDialog";
 import { computeBudget } from "./core/costs";
 import { useFormat, useT, type Locale, type MsgKey } from "./i18n";
 import { Icon } from "./ui/controls";
@@ -40,6 +41,7 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); return e.shiftKey ? st.redo() : st.undo(); }
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); return st.redo(); }
+      if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); return st.setProjectsOpen(true); }
       if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); st.setTool("select"); return selectAllOnLevel(); }
       if (mod) return;
       if ((e.key === "Delete" || e.key === "Backspace") && st.selection.length) { e.preventDefault(); return deleteSelection(); }
@@ -50,7 +52,6 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const confirmNew = (fn: () => void) => { if (confirm(t("action.confirmNew"))) fn(); };
 
   return (
     <div className="app">
@@ -73,10 +74,11 @@ export function App() {
           <button className="icon-btn" title={`${t("action.undo")} (Ctrl+Z)`} disabled={!s.past.length} onClick={s.undo}><Icon name="undo" /></button>
           <button className="icon-btn" title={`${t("action.redo")} (Ctrl+Y)`} disabled={!s.future.length} onClick={s.redo}><Icon name="redo" /></button>
           <span className="divider" />
-          <button className="btn btn-ghost btn-sm" onClick={() => confirmNew(s.newPlan)}><Icon name="file" size={16} />{t("action.new")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => confirmNew(() => s.replacePlan(examplePlan(s.locale)))}><Icon name="sparkle" size={16} />{t("action.example")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={importPlanFile}><Icon name="upload" size={16} />{t("action.import")}</button>
-          <button className="btn btn-outline btn-sm" onClick={exportPlanFile}><Icon name="download" size={16} />{t("action.export")}</button>
+          <button className="btn btn-outline btn-sm" onClick={() => s.setProjectsOpen(true)}><Icon name="folder" size={16} />{t("projects.button")}</button>
+          <button className="btn btn-ghost btn-sm" onClick={newProject}><Icon name="file" size={16} />{t("action.new")}</button>
+          <button className="btn btn-ghost btn-sm" onClick={newExampleProject}><Icon name="sparkle" size={16} />{t("action.example")}</button>
+          <button className="btn btn-ghost btn-sm" onClick={importProjectFile}><Icon name="upload" size={16} />{t("action.import")}</button>
+          <button className="btn btn-ghost btn-sm" onClick={exportPlanFile}><Icon name="download" size={16} />{t("action.export")}</button>
           <div className="field field-compact">
             <select aria-label={t("lang.label")} value={s.locale} onChange={(e) => s.setLocale(e.target.value as Locale)}>
               <option value="pt-BR">PT-BR</option>
@@ -116,6 +118,7 @@ export function App() {
         </main>
 
         <Toast />
+        <ProjectsDialog />
         <aside className="sidebar">
           <div className="tabs">
             {TABS.map((tab) => (

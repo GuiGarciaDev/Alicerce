@@ -229,3 +229,15 @@ describe("room identity", () => {
     expect(plan.rooms[0].name).toBe("Varanda");
   });
 });
+
+describe("thumbnail", () => {
+  it("draws walls and rooms as SVG", async () => {
+    const { planThumbnail } = await import("./thumbnail");
+    const plan = createPlan();
+    rect(plan, 0, 0, 4, 3);
+    syncRooms(plan, (n) => `R${n}`);
+    const svg = planThumbnail(plan);
+    expect(svg.startsWith("<svg")).toBe(true);
+    expect((svg.match(/<polygon/g) ?? []).length).toBe(5); // 4 walls + 1 room
+  });
+});

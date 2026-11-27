@@ -17,7 +17,11 @@ measures them (e.g. "Bedroom — 16 m²") and estimates the cost (e.g. floor 89 
 - Multiple floors with show/hide, and the floor below shown as a guide
 - Live 3D view (React Three Fiber), view-only
 - Budget by material and by room, with waste %, editable prices and opening-deduction rules
-- Undo/redo, autosave in the browser, save/open `.alicerce.json` files
+- Multi-selection (Shift/Ctrl+click, AutoCAD-style box select), bulk editing and a right-click menu
+- Merge adjacent rooms (removes the walls between them)
+- **My projects**: every plan is saved automatically in the browser (IndexedDB) with a list to
+  open, rename, duplicate and delete projects
+- Undo/redo, export/import `.alicerce.json` files
 - Portuguese (BR) and English (US)
 
 ## Getting started
@@ -40,6 +44,11 @@ npm run build
 | R | Manual room |
 | H or Space + drag | Pan |
 | Shift | Hold to turn snapping off |
+| Shift/Ctrl + click | Add to / remove from selection |
+| Drag on empty space | Box select (left→right: fully inside; right→left: touching) |
+| Right-click | Context menu |
+| Ctrl+A | Select everything on the floor |
+| Ctrl+O | My projects |
 | Del | Delete selection |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 
@@ -48,7 +57,7 @@ npm run build
 ```
 src/
   core/        pure TypeScript: data model, geometry, wall graph, room detection, costs (unit-tested)
-  store/       Zustand store with undo/redo and local persistence
+  store/       Zustand store with undo/redo, autosave and the IndexedDB project list
   editor2d/    SVG editor and snapping
   viewer3d/    React Three Fiber scene built from the plan
   ui/          panels, controls, styles (tokens.css holds the design tokens)
@@ -63,6 +72,7 @@ views of it. All lengths are in meters. Plan (x, y) maps to three.js (x, z).
 - Doors and windows only go on straight walls.
 - Curved walls don't split other walls where they cross them (draw them corner-to-corner).
 - Prices are example values for planning, not quotes.
+- Projects live in one browser on one computer; clearing site data deletes them. Export a file to back up or move a plan.
 
 ## License
 

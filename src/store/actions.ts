@@ -1,4 +1,4 @@
-import { useStore, parsePlanFile, type Item } from "./store";
+import { useStore, type Item } from "./store";
 import type { Id, Vec } from "../core/types";
 import { dist, projectOnSegment } from "../core/geometry";
 import { addOpening, deleteWall, joinWallsAtNode, removeOrphanNodes, splitWallInHalf, wallById, wallEnds } from "../core/plan";
@@ -121,20 +121,4 @@ export function exportPlanFile() {
   a.download = `${safe}.alicerce.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function importPlanFile() {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".json,application/json";
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      useStore.getState().replacePlan(parsePlanFile(await file.text()));
-    } catch {
-      useStore.getState().notify(tr("action.importError"));
-    }
-  };
-  input.click();
 }
