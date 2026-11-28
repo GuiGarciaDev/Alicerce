@@ -10,6 +10,8 @@ export interface ProjectSummary {
   builtArea: number;
   total: number;
   levels: number;
+  /** Currency of `total` (missing in projects saved before currencies could change). */
+  currency?: string;
 }
 
 export interface ProjectRecord {

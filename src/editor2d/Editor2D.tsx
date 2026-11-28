@@ -684,9 +684,12 @@ export function Editor2D() {
       sign = sag > 0 ? 1 : -1;
       base += Math.abs(sag) * view.s;
     } else {
-      const fl = faces.find((f) => f.wallId === w.id && f.side === "left");
-      const fr = faces.find((f) => f.wallId === w.id && f.side === "right");
-      if (fr?.outdoor && !fl?.outdoor) sign = -1;
+      // Draw on the side that is most "outside": no room at all, then an open room (balcony), then indoors.
+      const outside = (side: "left" | "right") => {
+        const f = faces.find((x) => x.wallId === w.id && x.side === side);
+        return !f || !f.roomId ? 2 : f.outdoor ? 1 : 0;
+      };
+      if (outside("right") > outside("left")) sign = -1;
     }
     const n = { x: -u.y * sign, y: u.x * sign };
     const at = (q: Vec, k: number, along = 0) => ({ x: q.x + n.x * k + u.x * along, y: q.y + n.y * k + u.y * along });

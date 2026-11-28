@@ -520,3 +520,21 @@ describe("old plans get the new parts", () => {
     expect(plan.notes).toEqual([]);
   });
 });
+
+describe("currency", () => {
+  it("converts material prices between reais and dollars", async () => {
+    const { convertPrices, rateBetween, withCurrency } = await import("./currency");
+    const plan = createPlan();
+    const door = () => plan.materials.find((m) => m.id === "mat_door_wood")!.price;
+    expect(door()).toBe(650);
+    convertPrices(plan, rateBetween("BRL", "USD", 5));
+    expect(door()).toBe(130);
+    expect(rateBetween("USD", "BRL", 5)).toBe(5);
+    expect(rateBetween("EUR", "USD")).toBe(1);
+
+    const usd = withCurrency(createPlan(), "USD");
+    expect(usd.settings.currency).toBe("USD");
+    expect(usd.materials.find((m) => m.id === "mat_door_wood")!.price).toBeCloseTo(650 / 5.5, 2);
+    expect(withCurrency(usd, "USD")).toBe(usd);
+  });
+});

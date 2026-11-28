@@ -5,6 +5,7 @@ import type { Id, Plan, WallSide } from "../core/types";
 import { createPlan, normalizeOpenings, uid, upgradePlan } from "../core/plan";
 import { syncRooms } from "../core/rooms";
 import { examplePlan } from "../core/example";
+import { withCurrency } from "../core/currency";
 import { translate, type Locale } from "../i18n/messages";
 
 export type Tool = "select" | "wall" | "arc" | "door" | "window" | "room" | "text" | "pan";
@@ -61,6 +62,9 @@ interface State {
   projectsVersion: number;
   projectsOpen: boolean;
   setProjectsOpen: (open: boolean) => void;
+  /** The "Load example" picker. */
+  examplesOpen: boolean;
+  setExamplesOpen: (open: boolean) => void;
   markSaved: (plan: Plan) => void;
   bumpProjects: () => void;
   /** Open a plan as a project: resets undo history, selection and view. */
@@ -121,6 +125,8 @@ export const useStore = create<State>()(
       projectsVersion: 0,
       projectsOpen: false,
       setProjectsOpen: (projectsOpen) => set({ projectsOpen }),
+      examplesOpen: false,
+      setExamplesOpen: (examplesOpen) => set({ examplesOpen, ...(examplesOpen ? { projectsOpen: false } : {}) }),
       markSaved: (savedPlan) => set({ savedPlan }),
       bumpProjects: () => set({ projectsVersion: get().projectsVersion + 1 }),
       openPlan: (p, projectId = uid("p")) => {
@@ -189,8 +195,9 @@ export const useStore = create<State>()(
         set(next.length ? { selection: next, tab: "properties", hoverFace: null } : { selection: next, hoverFace: null });
       },
       newPlan: () => {
-        const { locale } = get();
-        get().openPlan(createPlan(locale === "pt-BR" ? "Nova planta" : "New plan", translate(locale, "level.default")));
+        const { locale, plan } = get();
+        // A new plan keeps the currency of the one you were on (built-in prices converted).
+        get().openPlan(withCurrency(createPlan(locale === "pt-BR" ? "Nova planta" : "New plan", translate(locale, "level.default")), plan.settings.currency));
       },
       requestFit: () => set({ fitRequest: get().fitRequest + 1 }),
     }),

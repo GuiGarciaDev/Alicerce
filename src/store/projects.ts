@@ -3,7 +3,8 @@ import { uid } from "../core/plan";
 import { computeBudget } from "../core/costs";
 import { levelRooms } from "../core/rooms";
 import { planThumbnail } from "../core/thumbnail";
-import { examplePlan } from "../core/example";
+import { buildExample, type ExampleId } from "../core/example";
+import { withCurrency } from "../core/currency";
 import { translate } from "../i18n/messages";
 import { useStore, parsePlanFile } from "./store";
 import { deleteProject, getProject, listProjects, putProject, requestPersistentStorage, type ProjectRecord, type ProjectSummary } from "./projectsDb";
@@ -18,6 +19,7 @@ export function summarize(plan: Plan): ProjectSummary {
     builtArea: Object.values(b.builtArea).reduce((s, a) => s + a, 0),
     total: b.total,
     levels: plan.levels.length,
+    currency: plan.settings.currency,
   };
 }
 
@@ -101,7 +103,11 @@ export async function newProject() {
   bumpProjects();
 }
 
-export const newExampleProject = () => openAsNew(examplePlan(useStore.getState().locale));
+/** Open an example house as a new project, in the currency of the plan you were on. */
+export function newExampleProject(id: ExampleId = "twoStory") {
+  const { locale, plan } = useStore.getState();
+  return openAsNew(withCurrency(buildExample(id, locale), plan.settings.currency));
+}
 
 export function importProjectFile() {
   const input = document.createElement("input");

@@ -3,6 +3,7 @@ import type { DoorStyle, Material, MaterialCategory, Note, NoteSize, Plan, Room 
 import { createLevel, deleteLevel, isCurved, materialById, sortedLevels, uid, wallById, wallLength, wallOpenings, fitOpeningOffset } from "../core/plan";
 import { levelRooms } from "../core/rooms";
 import { computeBudget, wallNetArea } from "../core/costs";
+import { CURRENCIES, DEFAULT_BRL_PER_USD, convertPrices, rateBetween, type Currency } from "../core/currency";
 import { useStore } from "../store/store";
 import { deleteSelection, flipOpening, mergeSelectedRooms, noteFocus, resetRoomLabel, setDimensionsVisible, setDoorStyle, setWallDimensions } from "../store/actions";
 import { useFormat, useT, type MsgKey } from "../i18n";
@@ -218,6 +219,53 @@ function NotePanel({ note, header }: { note: Note; header: React.ReactNode }) {
   );
 }
 
+const CURRENCY_SYMBOL: Record<Currency, string> = { BRL: "R$", USD: "US$" };
+
+/** Currency of the budget. Switching asks whether to convert the material prices or keep the numbers. */
+function CurrencySection() {
+  const t = useT();
+  const plan = useStore((s) => s.plan);
+  const apply = useStore((s) => s.apply);
+  const current = plan.settings.currency;
+  const [pending, setPending] = useState<Currency | null>(null);
+  const [rate, setRate] = useState(DEFAULT_BRL_PER_USD);
+  useEffect(() => setPending(null), [current]);
+  const finish = (convert: boolean) => {
+    if (!pending) return;
+    const to = pending;
+    apply((d) => {
+      if (convert) convertPrices(d, rateBetween(d.settings.currency, to, rate));
+      d.settings.currency = to;
+    });
+  };
+  const from = CURRENCY_SYMBOL[current as Currency] ?? current;
+  return (
+    <>
+      <div className="row row-auto">
+        <span className="row-label">{t("currency.label")}</span>
+        <div className="segmented segmented-xs">
+          {CURRENCIES.map((c) => (
+            <button key={c} className={(pending ?? current) === c ? "is-on" : ""} onClick={() => setPending(c === current ? null : c)}>{t(`currency.${c}` as MsgKey)}</button>
+          ))}
+        </div>
+      </div>
+      {pending && (
+        <div className="currency-box">
+          <p>{t("currency.question").replace("{from}", from).replace("{to}", CURRENCY_SYMBOL[pending])}</p>
+          {(current === "BRL" || current === "USD") && (
+            <Row label={t("currency.rate")}><NumberField value={rate} min={0.01} max={1000} suffix={t("currency.rateUnit")} onChange={setRate} /></Row>
+          )}
+          <div className="btn-pair">
+            <button className="btn btn-solid btn-sm" onClick={() => finish(true)}>{t("currency.convert")}</button>
+            <button className="btn btn-outline btn-sm" onClick={() => finish(false)}>{t("currency.keep")}</button>
+          </div>
+          <button className="link-btn" onClick={() => setPending(null)}>{t("projects.cancel")}</button>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Room ceiling: open to the sky, or a ceiling lining. */
 function CeilingSection({ plan, room, netArea, onChange }: { plan: Plan; room: Room; netArea: number; onChange: (patch: Partial<Room>) => void }) {
   const t = useT();
@@ -428,6 +476,8 @@ export function BudgetPanel() {
           <Stat label={t("budget.roofArea")} value={fmt.m2(plan.settings.roof.materialId ? budget.roof.area : 0)} />
         </div>
       </div>
+
+      <CurrencySection />
 
       {budget.lines.length === 0 ? <p className="hint">{t("budget.empty")}</p> : (
         <>

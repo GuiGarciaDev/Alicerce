@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store/store";
-import { duplicateProject, importProjectFile, listProjects, newExampleProject, newProject, openProject, removeProject, renameProject } from "../store/projects";
+import { duplicateProject, importProjectFile, listProjects, newProject, openProject, removeProject, renameProject } from "../store/projects";
 import type { ProjectMeta } from "../store/projectsDb";
 import { useFormat, useT } from "../i18n";
 import { Icon } from "./controls";
@@ -76,7 +76,7 @@ export function ProjectsDialog() {
             <input ref={searchRef} value={query} placeholder={t("projects.search")} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <button className="btn btn-solid btn-sm" onClick={act(newProject)}><Icon name="plus" size={16} />{t("action.new")}</button>
-          <button className="btn btn-outline btn-sm" onClick={act(newExampleProject)}><Icon name="sparkle" size={16} />{t("action.example")}</button>
+          <button className="btn btn-outline btn-sm" onClick={() => useStore.getState().setExamplesOpen(true)}><Icon name="sparkle" size={16} />{t("action.example")}</button>
           <button className="btn btn-ghost btn-sm" onClick={importProjectFile}><Icon name="upload" size={16} />{t("action.import")}</button>
         </div>
 
@@ -102,7 +102,7 @@ export function ProjectsDialog() {
                   <div className="project-stats">
                     <span>{fmt.m2(p.summary.floorArea)}</span>
                     <span>{t("projects.rooms").replace("{n}", String(p.summary.rooms))}</span>
-                    <span className="strong">{fmt.money(p.summary.total)}</span>
+                    <span className="strong">{fmt.moneyIn(p.summary.total, p.summary.currency ?? "BRL")}</span>
                   </div>
                   {confirmDelete === p.id ? (
                     <div className="project-confirm">

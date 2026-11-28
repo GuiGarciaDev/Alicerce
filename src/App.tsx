@@ -3,8 +3,9 @@ import { Editor2D } from "./editor2d/Editor2D";
 import { Viewer3D } from "./viewer3d/Viewer3D";
 import { useStore, type Layout, type Tab, type Tool } from "./store/store";
 import { deleteSelection, exportPlanFile, selectAllOnLevel, setDimensionsVisible } from "./store/actions";
-import { importProjectFile, newExampleProject, newProject } from "./store/projects";
+import { importProjectFile, newProject } from "./store/projects";
 import { ProjectsDialog } from "./ui/ProjectsDialog";
+import { ExamplesDialog } from "./ui/ExamplesDialog";
 import { computeBudget } from "./core/costs";
 import { useFormat, useT, type Locale, type MsgKey } from "./i18n";
 import { Icon } from "./ui/controls";
@@ -92,7 +93,7 @@ export function App() {
           <button className="btn btn-outline btn-sm" onClick={() => s.setProjectsOpen(true)} title={t("projects.button")}><Icon name="folder" size={16} /><span className="btn-label">{t("projects.button")}</span></button>
           <div className="header-secondary">
             <button className="btn btn-ghost btn-sm" onClick={newProject} title={t("action.new")}><Icon name="file" size={16} /><span className="btn-label">{t("action.new")}</span></button>
-            <button className="btn btn-ghost btn-sm" onClick={newExampleProject} title={t("action.example")}><Icon name="sparkle" size={16} /><span className="btn-label">{t("action.example")}</span></button>
+            <button className="btn btn-ghost btn-sm" onClick={() => s.setExamplesOpen(true)} title={t("action.example")}><Icon name="sparkle" size={16} /><span className="btn-label">{t("action.example")}</span></button>
             <button className="btn btn-ghost btn-sm" onClick={importProjectFile} title={t("action.import")}><Icon name="upload" size={16} /><span className="btn-label">{t("action.import")}</span></button>
             <button className="btn btn-ghost btn-sm" onClick={exportPlanFile} title={t("action.export")}><Icon name="download" size={16} /><span className="btn-label">{t("action.export")}</span></button>
             <div className="field field-compact">
@@ -145,6 +146,7 @@ export function App() {
 
         <Toast />
         <ProjectsDialog />
+        <ExamplesDialog />
         <aside ref={sheet.ref} className={`sidebar ${sheetOpen || sheet.dragging ? "is-open" : ""} ${sheet.dragging ? "is-dragging" : ""}`} style={sheet.style}>
           <div className="sheet-top">
             <button className="sheet-handle" {...sheet.handleProps} aria-label={t(sheetOpen ? "sheet.collapse" : "sheet.expand")} aria-expanded={sheetOpen}><span /></button>
@@ -242,7 +244,7 @@ function HeaderMore() {
       {open && (
         <div className="ctx-menu header-menu" role="menu">
           <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(newProject)}><Icon name="file" size={16} />{t("action.new")}</button>
-          <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(newExampleProject)}><Icon name="sparkle" size={16} />{t("action.example")}</button>
+          <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(() => useStore.getState().setExamplesOpen(true))}><Icon name="sparkle" size={16} />{t("action.example")}</button>
           <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(importProjectFile)}><Icon name="upload" size={16} />{t("action.import")}</button>
           <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(exportPlanFile)}><Icon name="download" size={16} />{t("action.export")}</button>
           <div className="ctx-sep" />

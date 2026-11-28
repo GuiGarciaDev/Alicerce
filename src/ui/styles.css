@@ -285,6 +285,13 @@ input.color::-webkit-color-swatch { border: 0; border-radius: var(--radius-full)
 .dialog-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .dialog-toolbar .search { flex: 1; min-width: 200px; height: 32px; }
 .dialog-note { padding: var(--space-4); background: var(--neutral-2); border-radius: var(--radius-surface-1); }
+.example-desc { margin: 2px 0 6px; font-size: var(--font-size-2); line-height: 1.4; color: var(--neutral-11); }
+.example-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.row.row-auto { grid-template-columns: 1fr auto; }
+.row-auto .segmented button { white-space: nowrap; }
+.currency-box { display: grid; gap: var(--space-3); padding: var(--space-3); margin-bottom: var(--space-4); border-radius: var(--radius-surface-2, 12px); background: var(--neutral-2); box-shadow: inset 0 0 0 1px var(--neutral-a4); }
+.currency-box p { margin: 0; font-size: var(--font-size-2); line-height: 1.45; }
+.currency-box .link-btn { justify-self: start; }
 .project-grid { flex: 1; min-height: 120px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-4); align-content: start; padding: 2px; }
 .project-card { display: flex; flex-direction: column; border-radius: var(--radius-surface-3); background: var(--neutral-2); overflow: hidden; transition: box-shadow var(--dur-nav); }
 .project-card:hover { box-shadow: inset 0 0 0 1px var(--neutral-a6); }
@@ -318,7 +325,7 @@ input.color::-webkit-color-swatch { border: 0; border-radius: var(--radius-full)
 .face-height .field { width: 110px; height: 30px; }
 .row .face-height { flex-direction: column; align-items: stretch; }
 .row .face-height .field { width: 100%; }
-.segmented-xs button { height: 26px; padding: 0 10px; font-size: 12px; }
+.segmented-xs button { height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .face-name { display: flex; flex-direction: column; font-weight: var(--font-weight-medium); }
 .face-name .mono { font-size: 11px; font-weight: normal; color: var(--neutral-11); }
 .face-item.is-custom select { font-weight: var(--font-weight-medium); }
