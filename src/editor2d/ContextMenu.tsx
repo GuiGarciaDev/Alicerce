@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Vec } from "../core/types";
 import { canJoinAtNode, isCurved, wallById } from "../core/plan";
 import { useStore, type Item } from "../store/store";
-import { addOpeningAt, convertOpening, deleteItems, flipOpening, joinAtNode, mergeSelectedRooms, selectAllOnLevel, splitWallAt, straightenWall } from "../store/actions";
+import { addOpeningAt, convertOpening, deleteItems, flipOpening, joinAtNode, mergeSelectedRooms, selectAllOnLevel, setDimensionsVisible, setWallDimensions, splitWallAt, straightenWall } from "../store/actions";
 import type { MsgKey } from "../i18n";
 
 export interface MenuState {
@@ -25,10 +25,20 @@ export function buildMenu(m: MenuState, t: (k: MsgKey) => string, fit: () => voi
   const out: MenuEntry[] = [];
   const del = (items: Item[]) => ({ label: items.length > 1 ? t("menu.deleteN").replace("{n}", String(items.length)) : t("menu.delete"), onSelect: () => deleteItems(items), danger: true, shortcut: "Del" });
   const props = { label: t("menu.properties"), onSelect: () => setTab("properties") };
+  const dimsOn = plan.settings.showDimensions !== false;
+  /** Show/hide the dimensions of the given walls. */
+  const wallDims = (ids: string[]): MenuEntry => {
+    const anyShown = dimsOn && ids.some((id) => !wallById(plan, id)?.hideDimension);
+    const n = ids.length;
+    const key = anyShown ? (n > 1 ? "dim.hideN" : "dim.hideWall") : n > 1 ? "dim.showN" : "dim.showWall";
+    return { label: t(key).replace("{n}", String(n)), onSelect: () => setWallDimensions(ids, !anyShown) };
+  };
 
   if (sel.length > 1) {
     const rooms = sel.filter((i) => i.kind === "room");
     if (rooms.length >= 2) out.push({ label: t("menu.mergeRooms"), onSelect: mergeSelectedRooms, title: t("merge.hint") }, "sep");
+    const walls = sel.filter((i) => i.kind === "wall").map((i) => i.id);
+    if (walls.length) out.push(wallDims(walls), "sep");
     out.push(props, del(sel));
     return out;
   }
@@ -38,6 +48,7 @@ export function buildMenu(m: MenuState, t: (k: MsgKey) => string, fit: () => voi
     out.push(
       { label: t("menu.selectAll"), onSelect: selectAllOnLevel, shortcut: "Ctrl+A" },
       { label: t("action.fitView"), onSelect: fit },
+      { label: t(dimsOn ? "dim.hideAll" : "dim.showAll"), onSelect: () => setDimensionsVisible(!dimsOn) },
       "sep",
       { label: t("action.undo"), onSelect: undo, shortcut: "Ctrl+Z", disabled: !past.length },
       { label: t("action.redo"), onSelect: redo, shortcut: "Ctrl+Y", disabled: !future.length },
@@ -55,6 +66,7 @@ export function buildMenu(m: MenuState, t: (k: MsgKey) => string, fit: () => voi
       );
     }
     if (w && isCurved(w)) out.push({ label: t("menu.straighten"), onSelect: () => straightenWall(w.id) });
+    if (w) out.push(wallDims([w.id]));
     out.push("sep", props, del([target]));
   } else if (target.kind === "opening") {
     const o = plan.openings.find((x) => x.id === target.id);

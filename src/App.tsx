@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Editor2D } from "./editor2d/Editor2D";
 import { Viewer3D } from "./viewer3d/Viewer3D";
 import { useStore, type Layout, type Tab, type Tool } from "./store/store";
-import { deleteSelection, exportPlanFile, selectAllOnLevel } from "./store/actions";
+import { deleteSelection, exportPlanFile, selectAllOnLevel, setDimensionsVisible } from "./store/actions";
 import { importProjectFile, newExampleProject, newProject } from "./store/projects";
 import { ProjectsDialog } from "./ui/ProjectsDialog";
 import { computeBudget } from "./core/costs";
@@ -28,14 +28,9 @@ export function App() {
   const s = useStore();
   const level = s.plan.levels.find((l) => l.id === s.activeLevelId) ?? s.plan.levels[0];
   const total = useMemo(() => computeBudget(s.plan).total, [s.plan]);
-  // Phones: the side panel is a bottom sheet. It opens when something gets selected.
+  // Phones: the side panel is a bottom sheet. Only the user opens it, so selecting never covers the plan.
   const [sheetOpen, setSheetOpen] = useState(false);
-  const hadSelection = useRef(false);
-  useEffect(() => {
-    const has = s.selection.length > 0;
-    if (has && !hadSelection.current) setSheetOpen(true);
-    hadSelection.current = has;
-  }, [s.selection]);
+  const sheet = useSheetDrag(sheetOpen, setSheetOpen);
 
   useEffect(() => {
     document.documentElement.lang = s.locale;
@@ -117,6 +112,14 @@ export function App() {
               <div className="view-bar">
                 <span className="chip chip-dark">{level.name}</span>
                 <span className="view-hint">{t(`hint.${s.tool}` as MsgKey)}</span>
+                <button
+                  className={`view-toggle ${s.plan.settings.showDimensions !== false ? "is-on" : ""}`}
+                  onClick={() => setDimensionsVisible(s.plan.settings.showDimensions === false)}
+                  title={t(s.plan.settings.showDimensions === false ? "dim.showAll" : "dim.hideAll")}
+                  aria-pressed={s.plan.settings.showDimensions !== false}
+                >
+                  <Icon name="ruler" size={16} /><span>{t("dim.toggle")}</span>
+                </button>
               </div>
               <Editor2D />
             </section>
@@ -130,8 +133,11 @@ export function App() {
 
         <Toast />
         <ProjectsDialog />
-        <aside className={`sidebar ${sheetOpen ? "is-open" : ""}`}>
-          <button className="sheet-handle" onClick={() => setSheetOpen(!sheetOpen)} aria-label={t(sheetOpen ? "sheet.collapse" : "sheet.expand")} aria-expanded={sheetOpen}><span /></button>
+        <aside ref={sheet.ref} className={`sidebar ${sheetOpen || sheet.dragging ? "is-open" : ""} ${sheet.dragging ? "is-dragging" : ""}`} style={sheet.style}>
+          <div className="sheet-top">
+            <button className="sheet-handle" {...sheet.handleProps} aria-label={t(sheetOpen ? "sheet.collapse" : "sheet.expand")} aria-expanded={sheetOpen}><span /></button>
+            {sheetOpen && <button className="icon-btn sheet-close" onClick={() => sheet.close()} aria-label={t("sheet.collapse")}><Icon name="chevronDown" size={18} /></button>}
+          </div>
           <div className="tabs">
             {TABS.map((tab) => (
               <button key={tab} className={s.tab === tab ? "is-on" : ""} onClick={() => { s.setTab(tab); setSheetOpen(true); }}>{t(`tab.${tab}` as MsgKey)}</button>
@@ -151,6 +157,58 @@ export function App() {
       </div>
     </div>
   );
+}
+
+/**
+ * Phones: the side panel is a bottom sheet. Drag the handle to resize it (it snaps to closed,
+ * half or tall), tap the handle to open or close it.
+ */
+function useSheetDrag(open: boolean, setOpen: (v: boolean) => void) {
+  const ref = useRef<HTMLElement>(null);
+  const drag = useRef<{ y0: number; h0: number; moved: boolean } | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const peek = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sheet-peek")) || 84;
+  const snaps = () => [peek(), Math.round(window.innerHeight * 0.5), Math.round(window.innerHeight * 0.86)];
+
+  const close = () => { setOpen(false); setHeight(null); };
+  const handleProps = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (!ref.current) return;
+      try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      const h0 = ref.current.getBoundingClientRect().height;
+      drag.current = { y0: e.clientY, h0, moved: false };
+      setHeight(h0);
+      setDragging(true);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      const dy = e.clientY - d.y0;
+      if (Math.abs(dy) > 4) d.moved = true;
+      setHeight(Math.max(peek(), Math.min(window.innerHeight * 0.92, d.h0 - dy)));
+    },
+    onPointerUp: () => {
+      const d = drag.current;
+      drag.current = null;
+      setDragging(false);
+      if (!d) return;
+      if (!d.moved) {
+        if (open) close();
+        else { setOpen(true); setHeight(null); }
+        return;
+      }
+      const h = height ?? d.h0;
+      const target = snaps().reduce((best, x) => (Math.abs(x - h) < Math.abs(best - h) ? x : best));
+      if (target <= peek()) close();
+      else { setOpen(true); setHeight(target); }
+    },
+    onPointerCancel: () => { drag.current = null; setDragging(false); },
+    // Keyboard users: Enter / Space toggles.
+    onClick: (e: React.MouseEvent) => { if (e.detail === 0) (open ? close() : setOpen(true)); },
+  };
+  const style = (height && (open || dragging) ? { "--sheet-h": `${height}px` } : undefined) as CSSProperties | undefined;
+  return { ref, dragging, handleProps, style, close };
 }
 
 /** Phones: file and language actions in a menu, so the header fits. */

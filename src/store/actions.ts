@@ -122,3 +122,21 @@ export function exportPlanFile() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Show or hide every dimension line in the plan. */
+export function setDimensionsVisible(visible: boolean) {
+  useStore.getState().apply((d) => { d.settings.showDimensions = visible; });
+}
+
+/** Show or hide the dimension lines of some walls (turns the plan-wide setting on when showing). */
+export function setWallDimensions(wallIds: Id[], visible: boolean) {
+  const ids = new Set(wallIds);
+  useStore.getState().apply((d) => {
+    for (const w of d.walls) {
+      if (!ids.has(w.id)) continue;
+      if (visible) delete w.hideDimension;
+      else w.hideDimension = true;
+    }
+    if (visible) d.settings.showDimensions = true;
+  });
+}

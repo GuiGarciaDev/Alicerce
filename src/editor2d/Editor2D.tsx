@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Id, Plan, Vec } from "../core/types";
+import type { Id, Plan, Vec, Wall } from "../core/types";
 import { segmentIntersection, add, boundsOf, dist, len, norm, pointInPolygon, projectOnSegment, scale, signedOffsetFromChord, snapTo, sub, v, curvePoints, curveLength, bulgeFromSagitta, cross } from "../core/geometry";
 import { addOpening, addWall, fitOpeningOffset, isCurved, levelBelow, materialById, mergeNodeIfOverlapping, nodeById, OPENING_DEFAULTS, uid, wallById, wallEnds, wallLength } from "../core/plan";
 import { levelRooms, type RoomInfo } from "../core/rooms";
@@ -586,6 +586,64 @@ export function Editor2D() {
   const selectedWall = selection.length === 1 && selection[0].kind === "wall" ? wallById(plan, selection[0].id) : undefined;
   const selectedNode = selection.length === 1 && selection[0].kind === "node" ? nodeById(plan, selection[0].id) : undefined;
 
+  const dimsOn = plan.settings.showDimensions !== false;
+  const showsDim = (w: Wall) => dimsOn && !w.hideDimension;
+
+  /**
+   * Architectural dimension line for a wall: drawn outside the house when one side is outdoors,
+   * on the outer side of a curve, with extension lines and slash ticks. Skipped when too short on screen.
+   */
+  function renderDimension(w: Wall) {
+    const [a, b] = wallEnds(plan, w);
+    const A = toS(a);
+    const B = toS(b);
+    const L = Math.hypot(B.x - A.x, B.y - A.y);
+    if (L < 36) return null;
+    const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L };
+    let sign = 1;
+    let base = (w.thickness / 2) * view.s;
+    if (isCurved(w)) {
+      const sag = (w.bulge * dist(a, b)) / 2; // positive bends toward the left of a→b
+      sign = sag > 0 ? 1 : -1;
+      base += Math.abs(sag) * view.s;
+    } else {
+      const fl = faces.find((f) => f.wallId === w.id && f.side === "left");
+      const fr = faces.find((f) => f.wallId === w.id && f.side === "right");
+      if (fr?.outdoor && !fl?.outdoor) sign = -1;
+    }
+    const n = { x: -u.y * sign, y: u.x * sign };
+    const at = (q: Vec, k: number, along = 0) => ({ x: q.x + n.x * k + u.x * along, y: q.y + n.y * k + u.y * along });
+    const off = base + 16;
+    const D1 = at(A, off);
+    const D2 = at(B, off);
+    const tick = (q: Vec) => {
+      const t1 = { x: q.x - (u.x + n.x) * 4, y: q.y - (u.y + n.y) * 4 };
+      const t2 = { x: q.x + (u.x + n.x) * 4, y: q.y + (u.y + n.y) * 4 };
+      return <line x1={t1.x} y1={t1.y} x2={t2.x} y2={t2.y} className="dim-line dim-tick" />;
+    };
+    const text = fmt.m(isCurved(w) ? wallLength(plan, w) : dist(a, b));
+    let ang = (Math.atan2(u.y, u.x) * 180) / Math.PI;
+    if (ang > 90) ang -= 180;
+    if (ang <= -90) ang += 180;
+    const mid = at({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }, off);
+    const e1 = at(A, base + 4);
+    const e2 = at(B, base + 4);
+    const x1 = at(A, off + 5);
+    const x2 = at(B, off + 5);
+    return (
+      <g key={`dim${w.id}`}>
+        <line x1={e1.x} y1={e1.y} x2={x1.x} y2={x1.y} className="dim-line dim-ext" />
+        <line x1={e2.x} y1={e2.y} x2={x2.x} y2={x2.y} className="dim-line dim-ext" />
+        <line x1={D1.x} y1={D1.y} x2={D2.x} y2={D2.y} className="dim-line" />
+        {tick(D1)}
+        {tick(D2)}
+        {L > text.length * 6.8 + 14 && (
+          <text x={mid.x} y={mid.y} transform={`rotate(${ang} ${mid.x} ${mid.y})`} textAnchor="middle" dominantBaseline="central" className="dim-text">{text}</text>
+        )}
+      </g>
+    );
+  }
+
   /** Line just inside a wall face, used to draw its finish. */
   function faceLine(f: WallFace): Vec[] {
     const w = wallById(plan, f.wallId)!;
@@ -692,6 +750,13 @@ export function Editor2D() {
         {/* Openings */}
         {plan.openings.filter((o) => wallById(plan, o.wallId)?.levelId === level.id).map((o) => renderOpening(plan, o.id))}
 
+        {/* Dimension lines */}
+        {dimsOn && (
+          <g pointerEvents="none" className="dims">
+            {plan.walls.filter((w) => w.levelId === level.id && showsDim(w)).map(renderDimension)}
+          </g>
+        )}
+
         {/* Room labels */}
         {rooms.map((r) => {
           const p = toS(r.label);
@@ -715,7 +780,7 @@ export function Editor2D() {
           const m = toS(mid[Math.floor(mid.length / 2)] ?? a);
           return (
             <g pointerEvents="none">
-              <DimLabel x={m.x} y={m.y - 16} text={fmt.m(L)} />
+              {!showsDim(selectedWall) && <DimLabel x={m.x} y={m.y - 16} text={fmt.m(L)} />}
               {[a, b].map((p, i) => { const q = toS(p); return <circle key={i} cx={q.x} cy={q.y} r={5} className="handle" />; })}
             </g>
           );

@@ -4,7 +4,7 @@ import { createLevel, deleteLevel, isCurved, materialById, sortedLevels, uid, wa
 import { levelRooms } from "../core/rooms";
 import { computeBudget, wallNetArea } from "../core/costs";
 import { useStore } from "../store/store";
-import { deleteSelection, mergeSelectedRooms } from "../store/actions";
+import { deleteSelection, mergeSelectedRooms, setDimensionsVisible, setWallDimensions } from "../store/actions";
 import { useFormat, useT, type MsgKey } from "../i18n";
 import { Icon, NumberField, Row, Stat, TextField } from "./controls";
 import { RoomsFinishRow, RoomWallsSection, WallSidesSection } from "./FinishControls";
@@ -80,6 +80,13 @@ export function PropertiesPanel() {
           <input type="range" min={-1} max={1} step={0.05} value={w.bulge} disabled={wallOpenings(plan, w.id).length > 0} onChange={(e) => apply((d) => { wallById(d, w.id)!.bulge = parseFloat(e.target.value); }, { transient: true })} onPointerDown={() => useStore.getState().startGesture()} onPointerUp={() => useStore.getState().endGesture()} />
         </Row>
         <Row label={t("prop.material")}><MaterialSelect plan={plan} category="wall" value={w.materialId} onChange={(id) => set({ materialId: id })} /></Row>
+        <label className="check-row">
+          <input type="checkbox" checked={plan.settings.showDimensions !== false && !w.hideDimension} onChange={(e) => setWallDimensions([w.id], e.target.checked)} />
+          {t("dim.wallRow")}
+        </label>
+        {plan.settings.showDimensions === false && (
+          <p className="hint">{t("dim.globalOff")} <button className="link-btn" onClick={() => setDimensionsVisible(true)}>{t("dim.showAll")}</button></p>
+        )}
         {isCurved(w) && <p className="hint">{t("prop.curvedNoOpenings")}</p>}
         <WallSidesSection plan={plan} wallId={w.id} rooms={rooms} />
       </div>
@@ -266,6 +273,15 @@ function MultiPanel() {
           <Row label={t("prop.material")}>
             <MaterialSelect plan={plan} category="wall" value={same(walls.map((w) => w.materialId)) ?? ""} onChange={(id) => setWalls({ materialId: id })} placeholder={t("multi.mixed")} />
           </Row>
+          {(() => {
+            const shown = walls.filter((w) => plan.settings.showDimensions !== false && !w.hideDimension).length;
+            return (
+              <label className="check-row">
+                <input type="checkbox" checked={shown === walls.length} ref={(el) => { if (el) el.indeterminate = shown > 0 && shown < walls.length; }} onChange={(e) => setWallDimensions(walls.map((w) => w.id), e.target.checked)} />
+                {t("dim.wallRow")}
+              </label>
+            );
+          })()}
         </>
       )}
     </div>

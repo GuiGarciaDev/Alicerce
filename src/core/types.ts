@@ -46,6 +46,8 @@ export interface Wall {
    * (or gets paint only when there is no room there, e.g. outside the house).
    */
   finishes?: Partial<Record<WallSide, WallFinish>>;
+  /** Hide this wall's dimension line in the 2D view. */
+  hideDimension?: boolean;
 }
 
 /** "left" is the side to the left of a→b (the +perp direction), "right" the other one. */
@@ -125,6 +127,8 @@ export interface PlanSettings {
   /** Paint for outdoor wall faces (no room, or an open room, on that side). null = none. */
   exteriorPaintMaterialId: Id | null;
   roof: RoofSettings;
+  /** Dimension lines on walls in the 2D view (missing = shown). */
+  showDimensions?: boolean;
 }
 
 /** Simple roof estimate: covered area not under another floor, sloped, plus eaves. */

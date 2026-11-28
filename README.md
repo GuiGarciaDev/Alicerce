@@ -27,7 +27,9 @@ measures them (e.g. "Bedroom — 16 m²") and estimates the cost (e.g. floor 89 
 - Interior and exterior paint as separate materials (outside faces and open rooms get exterior paint)
 - Ceilings per room (painted slab, plaster, PVC…) and rooms open to the sky (balconies, yards)
 - Roof estimate: covered area not under another floor, plus eaves, corrected for the slope
-- Works on phones and tablets: bottom sheet panel, pinch to zoom, two-finger pan, long-press menu,
+- Dimension lines on walls (outside the house where possible): show or hide them for the whole plan,
+  or hide them for selected walls (wall panel or right-click menu)
+- Works on phones and tablets: bottom sheet panel you can drag open, taller or closed, pinch to zoom, two-finger pan, long-press menu,
   and "drag to aim, lift to place" drawing with a finger
 - **My projects**: every plan is saved automatically in the browser (IndexedDB) with a list to
   open, rename, duplicate and delete projects
