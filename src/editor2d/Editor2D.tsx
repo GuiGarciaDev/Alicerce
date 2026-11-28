@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Id, Plan, Vec, Wall } from "../core/types";
+import type { Id, Note, Plan, Vec, Wall } from "../core/types";
 import { segmentIntersection, add, boundsOf, dist, len, norm, pointInPolygon, projectOnSegment, scale, signedOffsetFromChord, snapTo, sub, v, curvePoints, curveLength, bulgeFromSagitta, cross } from "../core/geometry";
-import { addOpening, addWall, fitOpeningOffset, isCurved, levelBelow, materialById, mergeNodeIfOverlapping, nodeById, OPENING_DEFAULTS, uid, wallById, wallEnds, wallLength } from "../core/plan";
+import { addOpening, addWall, fitOpening, fitOpeningOffset, isCurved, levelBelow, materialById, mergeNodeIfOverlapping, nodeById, OPENING_DEFAULTS, uid, wallById, wallEnds, wallLength } from "../core/plan";
 import { levelRooms, type RoomInfo } from "../core/rooms";
 import { facePolyline, faceSpan, finishHeight, levelFaces, type WallFace } from "../core/finishes";
 import { openingFootprint, wallFootprint, wallFrame } from "../core/wallGeometry";
@@ -9,6 +9,10 @@ import { useStore, sameItem, type Item } from "../store/store";
 import { ContextMenu, buildMenu, type MenuState } from "./ContextMenu";
 import { useFormat, useT } from "../i18n";
 import { snapPoint, type SnapResult } from "./snap";
+import { addNoteAt, editNote } from "../store/actions";
+
+/** Note text size on screen, px. */
+const NOTE_PX = { s: 12, m: 15, l: 20 } as const;
 
 interface View {
   ox: number;
@@ -20,6 +24,7 @@ type Drag =
   | { kind: "node"; id: Id }
   | { kind: "move"; items: Item[]; last: Vec }
   | { kind: "opening"; id: Id }
+  | { kind: "label"; roomId: Id; start: Vec; from: Vec }
   | { kind: "marquee"; sx: number; sy: number; cx: number; cy: number; additive: boolean }
   | { kind: "pan"; sx: number; sy: number; view: View; right: boolean; moved: boolean };
 
@@ -31,11 +36,13 @@ interface Draft {
   typed: string;
   arc: Vec[];
   roomPts: Vec[];
-  hoverOpening: { wallId: Id; offset: number } | null;
+  hoverOpening: { wallId: Id; offset: number; width: number } | null;
   hoverNode: Id | null;
+  /** Pointer is over something that drags as a whole (a room label or a note). */
+  hoverGrab: boolean;
 }
 
-const emptyDraft: Draft = { cursor: null, snap: null, wallStart: null, chainFirst: null, typed: "", arc: [], roomPts: [], hoverOpening: null, hoverNode: null };
+const emptyDraft: Draft = { cursor: null, snap: null, wallStart: null, chainFirst: null, typed: "", arc: [], roomPts: [], hoverOpening: null, hoverNode: null, hoverGrab: false };
 
 const ACCENT = "var(--blue-9)";
 
@@ -144,8 +151,44 @@ export function Editor2D() {
 
   const isSel = (kind: Item["kind"], id: Id) => selection.some((i) => i.kind === kind && i.id === id);
 
+  const levelNotes = (plan.notes ?? []).filter((n) => n.levelId === level.id);
+
+  /** Screen box of a note's text. */
+  function noteBox(n: Note) {
+    const fs = NOTE_PX[n.size ?? "m"];
+    const lines = n.text.split("\n");
+    const w = Math.max(1, ...lines.map((l) => l.length)) * fs * 0.58 + 10;
+    const h = lines.length * fs * 1.25 + 6;
+    const c = toS(n);
+    return { c, fs, lines, x: c.x - w / 2, y: c.y - h / 2, w, h };
+  }
+
+  /** Room labels are drawn only when the room is big enough on screen for them. */
+  function labelBox(r: RoomInfo) {
+    const bb = boundsOf(r.netPolygon)!;
+    const textPx = Math.max(r.room.name.length * 7.2, 64);
+    if ((bb.max.x - bb.min.x) * view.s < textPx + 8 || Math.min(bb.max.x - bb.min.x, bb.max.y - bb.min.y) * view.s < 38) return null;
+    const p = toS(r.label);
+    return { p, x: p.x - textPx / 2 - 4, y: p.y - 20, w: textPx + 8, h: 40 };
+  }
+
+  /** Room whose name label is under a plan point. */
+  function hitLabel(raw: Vec): RoomInfo | null {
+    const s = toS(raw);
+    for (const r of [...rooms].reverse()) {
+      const b = labelBox(r);
+      if (b && s.x >= b.x && s.x <= b.x + b.w && s.y >= b.y && s.y <= b.y + b.h) return r;
+    }
+    return null;
+  }
+
   function hit(p: Vec): Item | null {
     const px = 1 / view.s;
+    const s = toS(p);
+    for (const n of [...levelNotes].reverse()) {
+      const b = noteBox(n);
+      if (s.x >= b.x && s.x <= b.x + b.w && s.y >= b.y && s.y <= b.y + b.h) return { kind: "note", id: n.id };
+    }
     for (const n of plan.nodes) if (n.levelId === level.id && dist(n, p) < 8 * px) return { kind: "node", id: n.id };
     for (const o of plan.openings) {
       const w = wallById(plan, o.wallId);
@@ -200,6 +243,7 @@ export function Editor2D() {
       if (w && w.levelId === level.id && !isCurved(w) && take(openingFootprint(plan, w, o))) out.push({ kind: "opening", id: o.id });
     }
     for (const r of rooms) if (take(r.netPolygon)) out.push({ kind: "room", id: r.room.id });
+    for (const n of levelNotes) if (inside(n)) out.push({ kind: "note", id: n.id });
     return out;
   }
 
@@ -262,7 +306,7 @@ export function Editor2D() {
   /** Drop whatever the first finger started (a drag, a box, a pending tap). */
   function cancelInteraction() {
     const dr = drag.current;
-    if (dr && (dr.kind === "node" || dr.kind === "move" || dr.kind === "opening")) useStore.getState().cancelGesture();
+    if (dr && (dr.kind === "node" || dr.kind === "move" || dr.kind === "opening" || dr.kind === "label")) useStore.getState().cancelGesture();
     if (dr?.kind === "marquee") setMarquee(null);
     drag.current = null;
     tap.current = null;
@@ -319,6 +363,14 @@ export function Editor2D() {
     switch (tool) {
       case "select": {
         const h = hit(raw);
+        // A room's name label drags on its own (walls, doors and points on top of it still win).
+        const lbl = !multi && (!h || h.kind === "room") ? hitLabel(raw) : null;
+        if (lbl) {
+          select({ kind: "room", id: lbl.room.id });
+          useStore.getState().startGesture();
+          drag.current = { kind: "label", roomId: lbl.room.id, start: raw, from: lbl.label };
+          return;
+        }
         if (!h) {
           if (!multi) select(null);
           drag.current = { kind: "marquee", sx, sy, cx: sx, cy: sy, additive: multi };
@@ -359,6 +411,10 @@ export function Editor2D() {
         let newId: string | null = null;
         apply((pl) => { newId = addOpening(pl, h.wallId, tool, h.offset); });
         if (newId) select({ kind: "opening", id: newId });
+        return;
+      }
+      case "text": {
+        addNoteAt(raw);
         return;
       }
       case "room": {
@@ -417,6 +473,14 @@ export function Editor2D() {
       setDraft((d) => ({ ...d, snap: s, cursor: s.p }));
       return;
     }
+    if (dr?.kind === "label") {
+      const info = rooms.find((r) => r.room.id === dr.roomId);
+      const p = add(dr.from, sub(raw, dr.start));
+      if (!info || !pointInPolygon(p, info.netPolygon)) return;
+      const off = sub(p, info.labelBase);
+      apply((pl) => { const r = pl.rooms.find((x) => x.id === dr.roomId); if (r) r.labelOffset = off; }, { transient: true });
+      return;
+    }
     if (dr?.kind === "move") {
       const p = gridPoint(raw);
       const delta = sub(p, dr.last);
@@ -426,6 +490,7 @@ export function Editor2D() {
       // and (for detected rooms) the walls around them.
       const nodeIds = new Set<Id>();
       const roomIds = new Set<Id>();
+      const noteIds = new Set(dr.items.filter((i) => i.kind === "note").map((i) => i.id));
       const addWallNodes = (wid: Id) => { const w = wallById(plan, wid); if (w) { nodeIds.add(w.a); nodeIds.add(w.b); } };
       for (const it of dr.items) {
         if (it.kind === "node") nodeIds.add(it.id);
@@ -439,6 +504,7 @@ export function Editor2D() {
       apply((pl) => {
         for (const n of pl.nodes) if (nodeIds.has(n.id)) { n.x += delta.x; n.y += delta.y; }
         for (const r of pl.rooms) if (roomIds.has(r.id) && r.polygon) r.polygon = r.polygon.map((q) => add(q, delta));
+        for (const n of pl.notes ?? []) if (noteIds.has(n.id)) { n.x += delta.x; n.y += delta.y; }
       }, { transient: true });
       return;
     }
@@ -474,13 +540,16 @@ export function Editor2D() {
       let ho: Draft["hoverOpening"] = null;
       if (h) {
         const w = wallById(plan, h.wallId)!;
-        const off = fitOpeningOffset(plan, w, OPENING_DEFAULTS[tool].width, h.offset);
-        if (off !== null) ho = { wallId: h.wallId, offset: off };
+        const d = OPENING_DEFAULTS[tool];
+        // Short walls and gaps get a narrower opening instead of none.
+        const fit = fitOpening(plan, w, d.width, h.offset, d.minWidth);
+        if (fit) ho = { wallId: h.wallId, ...fit };
       }
       setDraft((d) => ({ ...d, hoverOpening: ho, cursor: raw }));
     } else if (tool === "select") {
       const h = hit(raw);
-      setDraft((d) => ({ ...d, hoverNode: h?.kind === "node" ? h.id : null, cursor: raw }));
+      const grab = h?.kind === "note" || ((!h || h.kind === "room") && !!hitLabel(raw));
+      setDraft((d) => ({ ...d, hoverNode: h?.kind === "node" ? h.id : null, hoverGrab: grab, cursor: raw }));
     }
   }
 
@@ -517,6 +586,14 @@ export function Editor2D() {
     if (dr.kind === "node") apply((pl) => mergeNodeIfOverlapping(pl, dr.id), { transient: true });
     useStore.getState().endGesture();
     setDraft((d) => ({ ...d, snap: null }));
+  }
+
+  function onDoubleClick(e: React.MouseEvent) {
+    setDraft((d) => ({ ...d, wallStart: null, chainFirst: null }));
+    if (tool !== "select") return;
+    const { sx, sy } = local(e);
+    const h = hit(toW(sx, sy));
+    if (h?.kind === "note") editNote(h.id);
   }
 
   function placeTyped() {
@@ -681,17 +758,52 @@ export function Editor2D() {
         </g>
       );
     }
+    const leafW = selected ? 2.4 : 1.6;
+    const style = o.style ?? "swing";
+    if (style === "sliding") {
+      // Two panels running in the wall, overlapping in the middle, with arrows showing the slide.
+      const ov = Math.min(0.06, o.width * 0.06);
+      const k = ht * 0.3;
+      const p1 = [at(s0, k), at(o.offset + ov, k)];
+      const p2 = [at(o.offset - ov, -k), at(s1, -k)];
+      const arrow = (from: number, to: number, n: number) => {
+        const a = at(from, n), b = at(to, n), d = Math.sign(to - from);
+        const h1 = at(to - d * 0.06, n + 0.035), h2 = at(to - d * 0.06, n - 0.035);
+        return <path d={`M ${a.x} ${a.y} L ${b.x} ${b.y} M ${h1.x} ${h1.y} L ${b.x} ${b.y} L ${h2.x} ${h2.y}`} fill="none" stroke={stroke} strokeWidth={1} />;
+      };
+      const q = o.width / 4;
+      return (
+        <g key={o.id} opacity={ghost ? 0.25 : 1}>
+          <polygon points={pts(fp)} className="opening-gap" stroke={selected ? ACCENT : "var(--neutral-12)"} strokeWidth={selected ? 2 : 1} />
+          <line x1={p1[0].x} y1={p1[0].y} x2={p1[1].x} y2={p1[1].y} stroke={stroke} strokeWidth={leafW + 0.6} />
+          <line x1={p2[0].x} y1={p2[0].y} x2={p2[1].x} y2={p2[1].y} stroke={stroke} strokeWidth={leafW + 0.6} />
+          {o.width * view.s > 50 && arrow(o.offset - q * 0.4, o.offset + q, ht + 0.12)}
+          {o.width * view.s > 50 && arrow(o.offset + q * 0.4, o.offset - q, -ht - 0.12)}
+        </g>
+      );
+    }
     const side = o.flip ? -1 : 1;
-    const hinge = at(s0, side * ht);
-    const leaf = toS(add(add(add(f.a, scale(f.u, s0)), scale(f.n, side * ht)), scale(f.n, side * o.width)));
-    const close = at(s1, side * ht);
-    const r = o.width * view.s;
-    const sweep = cross(sub(leaf, hinge), sub(close, hinge)) > 0 ? 1 : 0;
+    /** One hinged leaf: hinge at `sh`, closing toward `sc`, `w` wide. */
+    const leaf = (sh: number, sc: number, w: number, key: string) => {
+      const hinge = at(sh, side * ht);
+      const tip = at(sh, side * (ht + w));
+      const close = at(sc, side * ht);
+      const r = w * view.s;
+      const sweep = cross(sub(tip, hinge), sub(close, hinge)) > 0 ? 1 : 0;
+      return (
+        <g key={key}>
+          <line x1={hinge.x} y1={hinge.y} x2={tip.x} y2={tip.y} stroke={stroke} strokeWidth={leafW} />
+          <path d={`M ${tip.x} ${tip.y} A ${r} ${r} 0 0 ${sweep} ${close.x} ${close.y}`} fill="none" stroke={stroke} strokeWidth={1} strokeDasharray="4 3" />
+        </g>
+      );
+    };
+    const [sh, sc] = o.hingeEnd ? [s1, s0] : [s0, s1];
     return (
       <g key={o.id} opacity={ghost ? 0.25 : 1}>
         <polygon points={pts(fp)} className="opening-gap" stroke="none" />
-        <line x1={hinge.x} y1={hinge.y} x2={leaf.x} y2={leaf.y} stroke={stroke} strokeWidth={selected ? 2.4 : 1.6} />
-        <path d={`M ${leaf.x} ${leaf.y} A ${r} ${r} 0 0 ${sweep} ${close.x} ${close.y}`} fill="none" stroke={stroke} strokeWidth={1} strokeDasharray="4 3" />
+        {style === "double"
+          ? [leaf(s0, o.offset, o.width / 2, "a"), leaf(s1, o.offset, o.width / 2, "b")]
+          : leaf(sh, sc, o.width, "a")}
       </g>
     );
   }
@@ -707,11 +819,11 @@ export function Editor2D() {
   })();
 
   const cursorS = draft.cursor ? toS(draft.cursor) : null;
-  const cursorStyle = tool === "pan" || drag.current?.kind === "pan" ? "grab" : tool === "select" ? (draft.hoverNode ? "move" : "default") : "crosshair";
+  const cursorStyle = tool === "pan" || drag.current?.kind === "pan" ? "grab" : tool === "select" ? (draft.hoverNode || draft.hoverGrab ? "move" : "default") : tool === "text" ? "text" : "crosshair";
 
   return (
     <div ref={wrapRef} className="editor2d">
-      <svg ref={svgRef} width={size.w} height={size.h} style={{ cursor: cursorStyle }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerLeave={() => setDraft((d) => ({ ...d, hoverOpening: null }))} onContextMenu={(e) => e.preventDefault()} onDoubleClick={() => setDraft((d) => ({ ...d, wallStart: null, chainFirst: null }))}>
+      <svg ref={svgRef} width={size.w} height={size.h} style={{ cursor: cursorStyle }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerLeave={() => setDraft((d) => ({ ...d, hoverOpening: null }))} onContextMenu={(e) => e.preventDefault()} onDoubleClick={onDoubleClick}>
         <g>{gridLines}</g>
 
         {/* Level below as a ghost, for alignment */}
@@ -759,15 +871,30 @@ export function Editor2D() {
 
         {/* Room labels */}
         {rooms.map((r) => {
-          const p = toS(r.label);
-          const bb = boundsOf(r.netPolygon)!;
-          const roomPx = Math.min(bb.max.x - bb.min.x, bb.max.y - bb.min.y) * view.s;
-          const textPx = Math.max(r.room.name.length * 7.2, 64);
-          if ((bb.max.x - bb.min.x) * view.s < textPx + 8 || roomPx < 38) return null;
+          const b = labelBox(r);
+          if (!b) return null;
+          const { p } = b;
           return (
-            <g key={`lbl${r.room.id}`} className="room-label" transform={`translate(${p.x},${p.y})`} pointerEvents="none">
-              <text y={-4} textAnchor="middle" className="room-name">{r.room.name}</text>
-              <text y={13} textAnchor="middle" className="room-area">{fmt.m2(r.netArea)}</text>
+            <g key={`lbl${r.room.id}`} pointerEvents="none">
+              {isSel("room", r.room.id) && <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={6} className="label-box" />}
+              <g className="room-label" transform={`translate(${p.x},${p.y})`}>
+                <text y={-4} textAnchor="middle" className="room-name">{r.room.name}</text>
+                <text y={13} textAnchor="middle" className="room-area">{fmt.m2(r.netArea)}</text>
+              </g>
+            </g>
+          );
+        })}
+
+        {/* Text notes */}
+        {levelNotes.map((n) => {
+          const b = noteBox(n);
+          const lh = b.fs * 1.25;
+          return (
+            <g key={n.id} pointerEvents="none">
+              {isSel("note", n.id) && <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={4} className="label-box" />}
+              <text y={b.c.y - ((b.lines.length - 1) * lh) / 2} fontSize={b.fs} textAnchor="middle" dominantBaseline="central" className="note-text">
+                {b.lines.map((l, i) => <tspan key={i} x={b.c.x} dy={i === 0 ? 0 : lh}>{l || " "}</tspan>)}
+              </text>
             </g>
           );
         })}
@@ -838,8 +965,15 @@ export function Editor2D() {
         {(tool === "door" || tool === "window") && draft.hoverOpening && (() => {
           const w = wallById(plan, draft.hoverOpening.wallId)!;
           const d = OPENING_DEFAULTS[tool];
-          const fake = { id: "preview", wallId: w.id, type: tool, offset: draft.hoverOpening.offset, width: d.width, height: d.height, sill: d.sill, flip: false, materialId: "" };
-          return <polygon points={pts(openingFootprint(plan, w, fake, 0.03))} className="preview-opening" pointerEvents="none" />;
+          const ho = draft.hoverOpening;
+          const fake = { id: "preview", wallId: w.id, type: tool, offset: ho.offset, width: ho.width, height: d.height, sill: d.sill, flip: false, materialId: "" };
+          const c = cursorS ?? toS(wallFrame(plan, w).a);
+          return (
+            <g pointerEvents="none">
+              <polygon points={pts(openingFootprint(plan, w, fake, 0.03))} className="preview-opening" />
+              <DimLabel x={c.x + 16} y={c.y - 18} text={fmt.m(ho.width)} anchor="start" />
+            </g>
+          );
         })()}
 
         {/* Snap indicator + live length */}

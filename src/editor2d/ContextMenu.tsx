@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Vec } from "../core/types";
 import { canJoinAtNode, isCurved, wallById } from "../core/plan";
 import { useStore, type Item } from "../store/store";
-import { addOpeningAt, convertOpening, deleteItems, flipOpening, joinAtNode, mergeSelectedRooms, selectAllOnLevel, setDimensionsVisible, setWallDimensions, splitWallAt, straightenWall } from "../store/actions";
+import { addNoteAt, addOpeningAt, convertOpening, deleteItems, editNote, flipOpening, resetRoomLabel, joinAtNode, mergeSelectedRooms, selectAllOnLevel, setDimensionsVisible, setWallDimensions, splitWallAt, straightenWall } from "../store/actions";
 import type { MsgKey } from "../i18n";
 
 export interface MenuState {
@@ -47,6 +47,7 @@ export function buildMenu(m: MenuState, t: (k: MsgKey) => string, fit: () => voi
   if (!target) {
     out.push(
       { label: t("menu.selectAll"), onSelect: selectAllOnLevel, shortcut: "Ctrl+A" },
+      { label: t("menu.addText"), onSelect: () => addNoteAt(m.world) },
       { label: t("action.fitView"), onSelect: fit },
       { label: t(dimsOn ? "dim.hideAll" : "dim.showAll"), onSelect: () => setDimensionsVisible(!dimsOn) },
       "sep",
@@ -70,13 +71,18 @@ export function buildMenu(m: MenuState, t: (k: MsgKey) => string, fit: () => voi
     out.push("sep", props, del([target]));
   } else if (target.kind === "opening") {
     const o = plan.openings.find((x) => x.id === target.id);
-    if (o?.type === "door") out.push({ label: t("menu.flip"), onSelect: () => flipOpening(o.id) });
+    const style = o?.style ?? "swing";
+    if (o?.type === "door" && style !== "sliding") out.push({ label: t("menu.flip"), onSelect: () => flipOpening(o.id, "side") });
+    if (o?.type === "door" && style === "swing") out.push({ label: t("menu.flipHinge"), onSelect: () => flipOpening(o.id, "hinge") });
     if (o) out.push({ label: t(o.type === "door" ? "menu.toWindow" : "menu.toDoor"), onSelect: () => convertOpening(o.id) });
     out.push("sep", props, del([target]));
   } else if (target.kind === "room") {
     const r = plan.rooms.find((x) => x.id === target.id);
+    if (r?.labelOffset) out.push({ label: t("room.resetLabel"), onSelect: () => resetRoomLabel(r.id) }, "sep");
     out.push(props);
     if (r?.source === "manual") out.push("sep", del([target]));
+  } else if (target.kind === "note") {
+    out.push({ label: t("note.edit"), onSelect: () => editNote(target.id) }, "sep", del([target]));
   } else if (target.kind === "node") {
     if (canJoinAtNode(plan, target.id)) out.push({ label: t("menu.joinWalls"), onSelect: () => joinAtNode(target.id) }, "sep");
     out.push({ ...del([target]), label: t("menu.deletePoint") });

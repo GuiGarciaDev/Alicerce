@@ -132,7 +132,18 @@ export interface RoomInfo {
   grossArea: number;
   netArea: number;
   perimeter: number;
+  /** Where the name label is drawn (the automatic spot, moved by the room's labelOffset). */
   label: Vec;
+  /** The automatic label spot, before the user's offset. */
+  labelBase: Vec;
+}
+
+/** Automatic label spot plus the user's offset, as long as that stays inside the room. */
+function placeLabel(room: Room, poly: Vec[]): { label: Vec; labelBase: Vec } {
+  const labelBase = interiorPoint(poly);
+  const o = room.labelOffset;
+  const moved = o ? { x: labelBase.x + o.x, y: labelBase.y + o.y } : null;
+  return { labelBase, label: moved && pointInPolygon(moved, poly) ? moved : labelBase };
 }
 
 /** Rooms of a level with their geometry (auto rooms matched to detected faces). */
@@ -143,7 +154,7 @@ export function levelRooms(plan: Plan, levelId: Id, faces = detectFaces(plan, le
     if (room.levelId !== levelId) continue;
     if (room.source === "manual" && room.polygon && room.polygon.length >= 3) {
       const a = area(room.polygon);
-      out.push({ room, wallIds: [], sides: [], polygon: room.polygon, netPolygon: room.polygon, grossArea: a, netArea: a, perimeter: perimeter(room.polygon), label: interiorPoint(room.polygon) });
+      out.push({ room, wallIds: [], sides: [], polygon: room.polygon, netPolygon: room.polygon, grossArea: a, netArea: a, perimeter: perimeter(room.polygon), ...placeLabel(room, room.polygon) });
       continue;
     }
     if (!room.anchor) continue;
@@ -151,7 +162,7 @@ export function levelRooms(plan: Plan, levelId: Id, faces = detectFaces(plan, le
     if (idx < 0) continue;
     used.add(idx);
     const f = faces[idx];
-    out.push({ room, ...f, label: interiorPoint(f.netPolygon) });
+    out.push({ room, ...f, ...placeLabel(room, f.netPolygon) });
   }
   return out;
 }

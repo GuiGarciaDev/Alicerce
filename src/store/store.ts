@@ -7,10 +7,10 @@ import { syncRooms } from "../core/rooms";
 import { examplePlan } from "../core/example";
 import { translate, type Locale } from "../i18n/messages";
 
-export type Tool = "select" | "wall" | "arc" | "door" | "window" | "room" | "pan";
+export type Tool = "select" | "wall" | "arc" | "door" | "window" | "room" | "text" | "pan";
 export type Layout = "2d" | "split" | "3d";
 export type Tab = "properties" | "levels" | "budget" | "materials";
-export type ItemKind = "wall" | "opening" | "room" | "node";
+export type ItemKind = "wall" | "opening" | "room" | "node" | "note";
 export interface Item {
   kind: ItemKind;
   id: Id;
@@ -25,6 +25,7 @@ function pruneSelection(plan: Plan, sel: Item[]): Item[] {
     i.kind === "wall" ? plan.walls.some((w) => w.id === i.id)
     : i.kind === "opening" ? plan.openings.some((o) => o.id === i.id)
     : i.kind === "room" ? plan.rooms.some((r) => r.id === i.id)
+    : i.kind === "note" ? (plan.notes ?? []).some((n) => n.id === i.id)
     : plan.nodes.some((n) => n.id === i.id);
   const next = sel.filter(exists);
   return next.length === sel.length ? sel : next;

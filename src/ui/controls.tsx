@@ -59,6 +59,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     door: <><path {...p} d="M5 20h14M7 20V6l8-2v16" /><circle cx="12.5" cy="12" r="1" fill="currentColor" /></>,
     window: <><rect {...p} x="4" y="5" width="16" height="14" rx="1.5" /><path {...p} d="M12 5v14M4 12h16" /></>,
     room: <path {...p} strokeDasharray="3 2.5" d="M4 6l7-2 9 4-2 11-12 1z" />,
+    text: <path {...p} d="M5 7V5h14v2M12 5v14M9 19h6" />,
     pan: <path {...p} d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" />,
     undo: <path {...p} d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-2" transform="translate(0 -3)" />,
     redo: <path {...p} d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h2" transform="translate(0 -3)" />,

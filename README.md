@@ -13,12 +13,15 @@ measures them (e.g. "Bedroom — 16 m²") and estimates the cost (e.g. floor 89 
 - 2D editor: walls with snapping (grid, corners, 45° angles, T-junctions), typed exact lengths, curved walls
 - Automatic room detection from closed walls, plus hand-drawn rooms
 - Usable area (inside the wall faces) and built area per room / floor
-- Doors and windows cut into walls (2D symbols + 3D openings)
+- Doors and windows cut into walls (2D symbols + 3D openings). Doors can be hinged, double hinged or
+  sliding, flipped to either side and hinge; glass doors show see-through in 3D. On short walls a new
+  window or door narrows itself to fit (e.g. a 0.70 m bathroom window on a 1.00 m wall)
 - Multiple floors with show/hide, and the floor below shown as a guide
 - Live 3D view (React Three Fiber), view-only
 - Budget by material and by room, with waste %, editable prices and opening-deduction rules
 - Multi-selection (Shift/Ctrl+click, AutoCAD-style box select), bulk editing and a right-click menu
 - Merge adjacent rooms (removes the walls between them)
+- Drag a room's name label anywhere inside the room; text notes anywhere on the plan
 - **Wall finishes**: tile a room's walls (up to the ceiling or up to a height) and paint the rest;
   any single wall side can differ from its room — e.g. one untiled laundry wall — or get a finish
   of its own outside. Shown as a lining in 2D, a colored band in 3D, and priced in the budget
@@ -54,6 +57,7 @@ npm run build
 | C | Curved wall |
 | D / J | Door / Window |
 | R | Manual room |
+| T | Text note (double-click a note to edit it) |
 | H or Space + drag | Pan |
 | Shift | Hold to turn snapping off |
 | Shift/Ctrl + click | Add to / remove from selection |

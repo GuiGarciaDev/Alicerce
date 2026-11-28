@@ -1,7 +1,7 @@
 import { useStore, type Item } from "./store";
-import type { Id, Vec } from "../core/types";
+import type { DoorStyle, Id, Vec } from "../core/types";
 import { dist, projectOnSegment } from "../core/geometry";
-import { addOpening, deleteWall, joinWallsAtNode, removeOrphanNodes, splitWallInHalf, wallById, wallEnds } from "../core/plan";
+import { addOpening, deleteWall, DOOR_STYLE_WIDTH, fitOpening, joinWallsAtNode, removeOrphanNodes, splitWallInHalf, uid, wallById, wallEnds } from "../core/plan";
 import { mergeRooms } from "../core/rooms";
 import { translate, type MsgKey } from "../i18n/messages";
 
@@ -16,7 +16,9 @@ export function deleteItems(items: Item[]) {
     const rooms = ids("room");
     const walls = ids("wall");
     const nodes = ids("node");
+    const notes = ids("note");
     d.openings = d.openings.filter((o) => !openings.has(o.id));
+    if (d.notes) d.notes = d.notes.filter((n) => !notes.has(n.id));
     d.rooms = d.rooms.filter((r) => !(rooms.has(r.id) && r.source === "manual"));
     for (const w of d.walls.filter((x) => nodes.has(x.a) || nodes.has(x.b))) walls.add(w.id);
     for (const id of walls) deleteWall(d, id);
@@ -66,10 +68,13 @@ export function straightenWall(wallId: Id) {
   });
 }
 
-export function flipOpening(id: Id) {
+/** Door: "side" opens it to the other side of the wall, "hinge" moves the hinge to the other jamb. */
+export function flipOpening(id: Id, what: "side" | "hinge" = "side") {
   useStore.getState().apply((d) => {
     const o = d.openings.find((x) => x.id === id);
-    if (o) o.flip = !o.flip;
+    if (!o) return;
+    if (what === "side") o.flip = !o.flip;
+    else o.hingeEnd = !o.hingeEnd;
   });
 }
 
@@ -108,7 +113,52 @@ export function selectAllOnLevel() {
     ...walls.map((w) => ({ kind: "wall" as const, id: w.id })),
     ...plan.openings.filter((o) => wallIds.has(o.wallId)).map((o) => ({ kind: "opening" as const, id: o.id })),
     ...plan.rooms.filter((r) => r.levelId === activeLevelId).map((r) => ({ kind: "room" as const, id: r.id })),
+    ...(plan.notes ?? []).filter((n) => n.levelId === activeLevelId).map((n) => ({ kind: "note" as const, id: n.id })),
   ]);
+}
+
+/** A note whose text box should take the focus when its panel opens (just created, or double-clicked). */
+export const noteFocus = { id: null as Id | null };
+
+/** Select a note and open its text for editing. */
+export function editNote(id: Id) {
+  const { select, setTab } = useStore.getState();
+  noteFocus.id = id;
+  select({ kind: "note", id });
+  setTab("properties");
+}
+
+/** Add a text note at a plan point on the active level and start editing it. */
+export function addNoteAt(at: Vec) {
+  const { apply, activeLevelId, setTool } = useStore.getState();
+  const id = uid("n");
+  apply((d) => { (d.notes ??= []).push({ id, levelId: activeLevelId, x: at.x, y: at.y, text: tr("note.default") }); });
+  setTool("select");
+  editNote(id);
+}
+
+/** Put a room's name label back in its automatic spot. */
+export function resetRoomLabel(roomId: Id) {
+  useStore.getState().apply((d) => {
+    const r = d.rooms.find((x) => x.id === roomId);
+    if (r) delete r.labelOffset;
+  });
+}
+
+/** Change how a door opens; widens it to the usual size for the style when there is room. */
+export function setDoorStyle(id: Id, style: DoorStyle) {
+  useStore.getState().apply((d) => {
+    const o = d.openings.find((x) => x.id === id);
+    const w = o && wallById(d, o.wallId);
+    if (!o || !w || o.type !== "door") return;
+    if (style === "swing") delete o.style;
+    else o.style = style;
+    const want = DOOR_STYLE_WIDTH[style];
+    if (o.width < want) {
+      const fit = fitOpening(d, w, want, o.offset, o.width, o.id);
+      if (fit) Object.assign(o, fit);
+    }
+  });
 }
 
 export function exportPlanFile() {

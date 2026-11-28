@@ -17,6 +17,7 @@ const TOOLS: { id: Tool; key: string; icon: string }[] = [
   { id: "door", key: "D", icon: "door" },
   { id: "window", key: "J", icon: "window" },
   { id: "room", key: "R", icon: "room" },
+  { id: "text", key: "T", icon: "text" },
   { id: "pan", key: "H", icon: "pan" },
 ];
 
@@ -35,6 +36,17 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = s.locale;
   }, [s.locale]);
+
+  // A field being edited saves when the focus leaves it. Clicking the plan or the 3D view changes the
+  // selection right away, which would remove the field before it blurs, so blur it first.
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && !el.contains(e.target as Node)) el.blur();
+    };
+    window.addEventListener("pointerdown", down, true);
+    return () => window.removeEventListener("pointerdown", down, true);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

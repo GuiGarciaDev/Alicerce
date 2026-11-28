@@ -112,7 +112,8 @@ function LevelMesh({ plan, level, selectedKey }: { plan: Plan; level: Level; sel
         const thick = o.type === "window" ? 0.02 : 0.04;
         const fp = rectFootprint(f.a, f.u, f.n, o.offset - o.width / 2 + 0.02, o.offset + o.width / 2 - 0.02, thick / 2);
         const top = Math.min(w.height, o.sill + o.height);
-        return { id: o.id, type: o.type, color: materialById(plan, o.materialId)?.color ?? "#999", geo: extrude(fp, level.elevation + o.sill + (o.type === "door" ? FLOOR_T : 0), level.elevation + top - 0.01) };
+        const m = materialById(plan, o.materialId);
+        return { id: o.id, type: o.type, glass: o.type === "window" || !!m?.glass, color: m?.color ?? "#999", geo: extrude(fp, level.elevation + o.sill + (o.type === "door" ? FLOOR_T : 0), level.elevation + top - 0.01) };
       })
       .filter((x): x is NonNullable<typeof x> => !!x);
     return { items, dispose: () => items.forEach((i) => i.geo.dispose()) };
@@ -144,7 +145,7 @@ function LevelMesh({ plan, level, selectedKey }: { plan: Plan; level: Level; sel
         </group>
       ))}
       {openings.items.map((o) =>
-        o.type === "window" ? (
+        o.glass ? (
           <mesh key={o.id} geometry={o.geo}>
             <meshPhysicalMaterial color={o.color} transparent opacity={0.35} roughness={0.05} metalness={0} />
           </mesh>

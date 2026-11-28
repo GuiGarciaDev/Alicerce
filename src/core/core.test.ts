@@ -215,6 +215,21 @@ describe("editing helpers", () => {
     expect(plan.walls.length).toBe(1);
     expect(plan.openings[0].offset).toBeCloseTo(4.5);
   });
+
+  it("mirrors a door whose wall gets reversed by a join, so it still opens the same way", async () => {
+    const { joinWallsAtNode } = await import("./plan");
+    const plan = createPlan();
+    const L = plan.levels[0].id;
+    addWall(plan, L, v(0, 0), v(3, 0), spec);
+    const [w2] = addWall(plan, L, v(6, 0), v(3, 0), spec); // runs the other way
+    addOpening(plan, w2, "door", 1);
+    expect(plan.openings[0].flip).toBe(false);
+    joinWallsAtNode(plan, plan.nodes.find((n) => n.x === 3)!.id);
+    const d = plan.openings[0];
+    expect(d.offset).toBeCloseTo(5);
+    expect(d.flip).toBe(true);
+    expect(d.hingeEnd).toBe(true);
+  });
 });
 
 describe("room identity", () => {
@@ -443,5 +458,65 @@ describe("paint, ceilings and roof", () => {
     expect(plan.materials.some((m) => m.id === "mat_paint_exterior")).toBe(true);
     expect(plan.settings.roof.materialId).toBe("mat_roof_ceramic");
     expect(plan.rooms[0].ceilingMaterialId).toBe("mat_ceiling_slab");
+  });
+});
+
+describe("openings on short walls", () => {
+  it("narrows a new window to fit a short wall between corners", () => {
+    const plan = createPlan();
+    rect(plan, 0, 0, 1.3, 2); // 1.30 m wall with walls 0.15 thick at both corners
+    const w = plan.walls.find((x) => Math.abs(wallLength(plan, x) - 1.3) < 1e-9)!;
+    const id = addOpening(plan, w.id, "window", 0.65);
+    expect(id).not.toBeNull();
+    const o = plan.openings[0];
+    // 1.30 - 2 × (0.075 half-thickness + 0.05 margin) = 1.05
+    expect(o.width).toBeCloseTo(1.05);
+    expect(o.offset).toBeCloseTo(0.65);
+  });
+
+  it("still refuses a window where even the smallest one doesn't fit", () => {
+    const plan = createPlan();
+    rect(plan, 0, 0, 0.6, 2);
+    const w = plan.walls.find((x) => Math.abs(wallLength(plan, x) - 0.6) < 1e-9)!;
+    expect(addOpening(plan, w.id, "window", 0.3)).toBeNull();
+  });
+
+  it("fits a window into the gap left next to a door", () => {
+    const plan = createPlan();
+    const L = plan.levels[0].id;
+    const [w] = addWall(plan, L, v(0, 0), v(2.5, 0), spec);
+    addOpening(plan, w, "door", 0.5); // door 0.8 wide, from 0.10 to 0.90
+    addOpening(plan, w, "window", 1.7);
+    const win = plan.openings.find((o) => o.type === "window")!;
+    expect(win.width).toBeCloseTo(1.2);
+    expect(win.offset - win.width / 2).toBeGreaterThanOrEqual(0.95 - 1e-9);
+  });
+});
+
+describe("room labels", () => {
+  it("move by the room's label offset, but never outside the room", () => {
+    const plan = createPlan();
+    rect(plan, 0, 0, 4, 3);
+    syncRooms(plan, (n) => `R${n}`);
+    const room = plan.rooms[0];
+    const base = levelRooms(plan, plan.levels[0].id)[0].label;
+    room.labelOffset = { x: 1, y: 0.5 };
+    expect(levelRooms(plan, plan.levels[0].id)[0].label).toEqual({ x: base.x + 1, y: base.y + 0.5 });
+    room.labelOffset = { x: 10, y: 0 };
+    expect(levelRooms(plan, plan.levels[0].id)[0].label).toEqual(base);
+  });
+});
+
+describe("old plans get the new parts", () => {
+  it("adds the glass door material and an empty notes list", async () => {
+    const { upgradePlan } = await import("./plan");
+    const plan = createPlan();
+    plan.materials = plan.materials.filter((m) => m.id !== "mat_door_glass");
+    delete plan.notes;
+    upgradePlan(plan);
+    const glass = plan.materials.find((m) => m.id === "mat_door_glass");
+    expect(glass?.glass).toBe(true);
+    expect(plan.materials.indexOf(glass!)).toBe(plan.materials.findIndex((m) => m.id === "mat_door_wood") + 1);
+    expect(plan.notes).toEqual([]);
   });
 });

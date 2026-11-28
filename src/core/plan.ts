@@ -1,4 +1,4 @@
-import type { Id, Level, Material, Opening, Plan, PlanNode, Vec, Wall } from "./types";
+import type { DoorStyle, Id, Level, Material, Opening, Plan, PlanNode, Vec, Wall } from "./types";
 import { curveLength, curvePoints, dist, projectOnSegment, segmentIntersection } from "./geometry";
 
 let counter = 0;
@@ -25,6 +25,7 @@ export function defaultMaterials(): Material[] {
     ...defaultCeilingMaterials(),
     ...defaultRoofMaterials(),
     { id: "mat_door_wood", category: "door", nameKey: "mat.doorWood", unit: "un", price: 650, waste: 0, color: "#8a6a4f" },
+    { ...GLASS_DOOR },
     { id: "mat_window_alu", category: "window", nameKey: "mat.windowAlu", unit: "un", price: 900, waste: 0, color: "#9fc6e6" },
   ];
 }
@@ -36,6 +37,8 @@ export function defaultFinishMaterials(): Material[] {
     { id: "mat_finish_stone", category: "finish", nameKey: "mat.finishStone", unit: "m2", price: 180, waste: 12, color: "#b5aa98" },
   ];
 }
+
+const GLASS_DOOR: Material = { id: "mat_door_glass", category: "door", nameKey: "mat.doorGlass", unit: "un", price: 1800, waste: 0, color: "#a9cfe0", glass: true };
 
 const EXTERIOR_PAINT: Material = { id: "mat_paint_exterior", category: "paint", nameKey: "mat.paintExterior", unit: "m2", price: 32, waste: 0, color: "#efe9dd" };
 
@@ -74,6 +77,11 @@ export function upgradePlan(plan: Plan): Plan {
     }
     plan.settings.exteriorPaintMaterialId = EXTERIOR_PAINT.id;
   }
+  if (!plan.materials.some((m) => m.id === GLASS_DOOR.id)) {
+    const lastDoor = plan.materials.map((m) => m.category).lastIndexOf("door");
+    plan.materials.splice(lastDoor < 0 ? plan.materials.length : lastDoor + 1, 0, { ...GLASS_DOOR });
+  }
+  if (!plan.notes) plan.notes = [];
   if (!plan.settings.roof) plan.settings.roof = { ...DEFAULT_ROOF, materialId: plan.materials.some((m) => m.id === DEFAULT_ROOF.materialId) ? DEFAULT_ROOF.materialId : null };
   // Rooms from before ceilings existed get the first ceiling material.
   const ceiling = firstMaterial(plan, "ceiling")?.id ?? null;
@@ -94,6 +102,7 @@ export function createPlan(name = "Nova planta", levelName = "Térreo"): Plan {
     walls: [],
     openings: [],
     rooms: [],
+    notes: [],
     materials: defaultMaterials(),
     settings: {
       currency: "BRL",
@@ -343,27 +352,69 @@ export function deleteLevel(plan: Plan, levelId: Id) {
   plan.openings = plan.openings.filter((o) => !wallIds.has(o.wallId));
   plan.nodes = plan.nodes.filter((n) => n.levelId !== levelId);
   plan.rooms = plan.rooms.filter((r) => r.levelId !== levelId);
+  if (plan.notes) plan.notes = plan.notes.filter((n) => n.levelId !== levelId);
 }
 
 // ---------------------------------------------------------------------------
 // Openings
 // ---------------------------------------------------------------------------
 
+/** Default sizes. `minWidth` is how far a new opening may shrink to fit a short wall or a gap. */
 export const OPENING_DEFAULTS = {
-  door: { width: 0.8, height: 2.1, sill: 0 },
-  window: { width: 1.2, height: 1.2, sill: 1.0 },
+  door: { width: 0.8, height: 2.1, sill: 0, minWidth: 0.6 },
+  window: { width: 1.2, height: 1.2, sill: 1.0, minWidth: 0.4 },
 } as const;
+
+/** Usual width for each door style, used when the style changes. */
+export const DOOR_STYLE_WIDTH: Record<DoorStyle, number> = { swing: 0.8, double: 1.4, sliding: 1.6 };
 
 /** Clearance kept between an opening and the wall ends / other openings (m). */
 export const OPENING_MARGIN = 0.05;
+
+/**
+ * Clearance at one end of a wall: walls meeting there take up half their thickness of it,
+ * so an opening never cuts into the wall at the corner.
+ */
+function endMargin(plan: Plan, wall: Wall, nodeId: Id): number {
+  let t = 0;
+  for (const w of plan.walls) if (w.id !== wall.id && (w.a === nodeId || w.b === nodeId)) t = Math.max(t, w.thickness / 2);
+  return t + OPENING_MARGIN;
+}
+
+/** Free stretches of a wall (start, end along it) where an opening can go. */
+function freeSpans(plan: Plan, wall: Wall, ignoreId?: Id): [number, number][] {
+  const L = wallLength(plan, wall);
+  let spans: [number, number][] = [[endMargin(plan, wall, wall.a), L - endMargin(plan, wall, wall.b)]];
+  for (const o of plan.openings) {
+    if (o.wallId !== wall.id || o.id === ignoreId) continue;
+    const lo = o.offset - o.width / 2 - OPENING_MARGIN;
+    const hi = o.offset + o.width / 2 + OPENING_MARGIN;
+    spans = spans.flatMap(([a, b]): [number, number][] => [[a, Math.min(b, lo)], [Math.max(a, hi), b]]).filter(([a, b]) => b - a > 1e-6);
+  }
+  return spans;
+}
+
+/**
+ * Place an opening near `offset`, shrinking it (down to `minWidth`) when the free stretch under
+ * the cursor is shorter than `width`. Returns null when it can't fit.
+ */
+export function fitOpening(plan: Plan, wall: Wall, width: number, offset: number, minWidth = width, ignoreId?: Id): { offset: number; width: number } | null {
+  if (isCurved(wall)) return null;
+  const span = freeSpans(plan, wall, ignoreId).find(([a, b]) => offset >= a && offset <= b);
+  if (!span) return null;
+  const w = Math.min(width, span[1] - span[0]);
+  if (w < minWidth - 1e-9) return null;
+  return { width: w, offset: Math.max(span[0] + w / 2, Math.min(span[1] - w / 2, offset)) };
+}
 
 /** Clamp an opening center so the opening fits inside its wall. Returns null if it can't fit. */
 export function fitOpeningOffset(plan: Plan, wall: Wall, width: number, offset: number, ignoreId?: Id): number | null {
   if (isCurved(wall)) return null;
   const L = wallLength(plan, wall);
-  const half = width / 2 + OPENING_MARGIN;
-  if (L < 2 * half) return null;
-  let off = Math.max(half, Math.min(L - half, offset));
+  const lo = endMargin(plan, wall, wall.a) + width / 2;
+  const hi = L - endMargin(plan, wall, wall.b) - width / 2;
+  if (hi < lo) return null;
+  let off = Math.max(lo, Math.min(hi, offset));
   const others = plan.openings.filter((o) => o.wallId === wall.id && o.id !== ignoreId);
   for (const o of others) {
     const minGap = (o.width + width) / 2 + OPENING_MARGIN;
@@ -376,15 +427,15 @@ export function addOpening(plan: Plan, wallId: Id, type: Opening["type"], offset
   const wall = wallById(plan, wallId);
   if (!wall) return null;
   const d = OPENING_DEFAULTS[type];
-  const off = fitOpeningOffset(plan, wall, d.width, offset);
-  if (off === null) return null;
+  const fit = fitOpening(plan, wall, d.width, offset, d.minWidth);
+  if (!fit) return null;
   const mat = firstMaterial(plan, type);
   const o: Opening = {
     id: uid("o"),
     wallId,
     type,
-    offset: off,
-    width: d.width,
+    offset: fit.offset,
+    width: fit.width,
     height: Math.min(d.height, wall.height - 0.05),
     sill: d.sill,
     flip: false,
@@ -457,10 +508,20 @@ export function joinWallsAtNode(plan: Plan, nodeId: Id): Id | null {
   const L2 = wallLength(plan, w2);
   const x = w1.a === nodeId ? w1.b : w1.a;
   const y = w2.a === nodeId ? w2.b : w2.a;
+  // A door on a wall that now runs the other way is mirrored, so it keeps opening the same way.
+  const mirror = (o: Opening) => {
+    if (o.type !== "door") return;
+    o.flip = !o.flip;
+    o.hingeEnd = !o.hingeEnd;
+  };
   for (const o of plan.openings) {
-    if (o.wallId === w1.id && w1.a === nodeId) o.offset = L1 - o.offset;
+    if (o.wallId === w1.id && w1.a === nodeId) {
+      o.offset = L1 - o.offset;
+      mirror(o);
+    }
     if (o.wallId === w2.id) {
       o.offset = L1 + (w2.a === nodeId ? o.offset : L2 - o.offset);
+      if (w2.a !== nodeId) mirror(o);
       o.wallId = w1.id;
     }
   }

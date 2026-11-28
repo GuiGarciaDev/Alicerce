@@ -1,10 +1,10 @@
-import { useMemo } from "react";
-import type { Material, MaterialCategory, Plan, Room } from "../core/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { DoorStyle, Material, MaterialCategory, Note, NoteSize, Plan, Room } from "../core/types";
 import { createLevel, deleteLevel, isCurved, materialById, sortedLevels, uid, wallById, wallLength, wallOpenings, fitOpeningOffset } from "../core/plan";
 import { levelRooms } from "../core/rooms";
 import { computeBudget, wallNetArea } from "../core/costs";
 import { useStore } from "../store/store";
-import { deleteSelection, mergeSelectedRooms, setDimensionsVisible, setWallDimensions } from "../store/actions";
+import { deleteSelection, flipOpening, mergeSelectedRooms, noteFocus, resetRoomLabel, setDimensionsVisible, setDoorStyle, setWallDimensions } from "../store/actions";
 import { useFormat, useT, type MsgKey } from "../i18n";
 import { Icon, NumberField, Row, Stat, TextField } from "./controls";
 import { RoomsFinishRow, RoomWallsSection, WallSidesSection } from "./FinishControls";
@@ -113,9 +113,29 @@ export function PropertiesPanel() {
         <Row label={t("prop.height")}><NumberField value={o.height} min={0.2} max={w.height} suffix="m" onChange={(v) => set({ height: v })} /></Row>
         {o.type === "window" && <Row label={t("prop.sill")}><NumberField value={o.sill} min={0} max={w.height - 0.2} suffix="m" onChange={(v) => set({ sill: v })} /></Row>}
         <Row label={t("prop.material")}><MaterialSelect plan={plan} category={o.type} value={o.materialId} onChange={(id) => set({ materialId: id })} /></Row>
-        {o.type === "door" && <button className="btn btn-outline btn-sm" onClick={() => set({ flip: !o.flip })}>{t("prop.flip")}</button>}
+        {o.type === "door" && (
+          <Row label={t("door.style")}>
+            <div className="field">
+              <select value={o.style ?? "swing"} onChange={(e) => setDoorStyle(o.id, e.target.value as DoorStyle)}>
+                {(["swing", "double", "sliding"] as DoorStyle[]).map((st) => <option key={st} value={st}>{t(`door.${st}` as MsgKey)}</option>)}
+              </select>
+            </div>
+          </Row>
+        )}
+        {o.type === "door" && (o.style ?? "swing") !== "sliding" && (
+          <div className="btn-pair">
+            <button className="btn btn-outline btn-sm" onClick={() => flipOpening(o.id, "side")}>{t("prop.flip")}</button>
+            {(o.style ?? "swing") === "swing" && <button className="btn btn-outline btn-sm" onClick={() => flipOpening(o.id, "hinge")}>{t("prop.flipHinge")}</button>}
+          </div>
+        )}
       </div>
     );
+  }
+
+  if (sel?.kind === "note") {
+    const n = (plan.notes ?? []).find((x) => x.id === sel.id);
+    if (!n) return null;
+    return <NotePanel key={n.id} note={n} header={header(t("note.title"))} />;
   }
 
   if (sel?.kind === "room") {
@@ -129,6 +149,10 @@ export function PropertiesPanel() {
         {header(t("prop.room"), r.source === "manual")}
         <span className="chip">{t(r.source === "auto" ? "prop.auto" : "prop.manual")}</span>
         <Row label={t("prop.name")}><TextField value={r.name} onChange={(v) => set({ name: v })} /></Row>
+        <p className="hint">
+          {t("room.labelHint")}
+          {r.labelOffset && <> <button className="link-btn" onClick={() => resetRoomLabel(r.id)}>{t("room.resetLabel")}</button></>}
+        </p>
         <div className="stats">
           <Stat label={t("prop.netArea")} value={fmt.m2(info.netArea)} />
           <Stat label={t("prop.perimeter")} value={fmt.m(info.perimeter)} />
@@ -155,6 +179,41 @@ export function PropertiesPanel() {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Text note: its text (saved when the box loses focus) and size. */
+function NotePanel({ note, header }: { note: Note; header: React.ReactNode }) {
+  const t = useT();
+  const apply = useStore((s) => s.apply);
+  const [text, setText] = useState(note.text);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setText(note.text), [note.text]);
+  useEffect(() => {
+    if (noteFocus.id !== note.id) return;
+    noteFocus.id = null;
+    ref.current?.focus();
+    ref.current?.select();
+  }, [note.id]);
+  const set = (patch: Partial<Note>) => apply((d) => { const x = d.notes?.find((y) => y.id === note.id); if (x) Object.assign(x, patch); });
+  const commit = () => { if (text.trim() && text !== note.text) set({ text: text.replace(/\s+$/, "") }); else setText(note.text); };
+  return (
+    <div className="panel">
+      {header}
+      <label className="stack-field">
+        <span className="row-label">{t("note.text")}</span>
+        <textarea ref={ref} className="textarea" rows={3} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur(); if (e.key === "Escape") { setText(note.text); requestAnimationFrame(() => ref.current?.blur()); } }} />
+      </label>
+      <div className="row">
+        <span className="row-label">{t("note.size")}</span>
+        <div className="segmented segmented-xs">
+          {(["s", "m", "l"] as NoteSize[]).map((sz) => (
+            <button key={sz} className={(note.size ?? "m") === sz ? "is-on" : ""} onClick={() => set({ size: sz })}>{t(`note.size.${sz}` as MsgKey)}</button>
+          ))}
+        </div>
+      </div>
+      <p className="hint">{t("note.hint")}</p>
     </div>
   );
 }
@@ -217,6 +276,7 @@ function MultiPanel() {
     [t("cat.window"), openings.filter((o) => o.type === "window").length],
     [t("multi.rooms"), roomInfos.length],
     [t("multi.nodes"), nodes],
+    [t("multi.notes"), ids("note").size],
   ];
   const setWalls = (patch: Partial<(typeof walls)[number]>) => apply((d) => { for (const w of d.walls) if (wallIds.has(w.id)) Object.assign(w, patch); });
   const setRooms = (floorMaterialId: string) => apply((d) => { for (const r of d.rooms) if (roomIds.has(r.id)) r.floorMaterialId = floorMaterialId; });
@@ -477,6 +537,12 @@ export function MaterialsPanel() {
                 </div>
                 <div className="mat-fields">
                   <Row label={`${t("mat.price")} / ${t(`unit.${m.unit}` as MsgKey)}`}><NumberField value={m.price} min={0} max={1e7} onChange={(v) => set({ price: v })} /></Row>
+                  {cat === "door" && (
+                    <label className="check-row">
+                      <input type="checkbox" checked={!!m.glass} onChange={(e) => set({ glass: e.target.checked || undefined })} />
+                      <span>{t("mat.glass")}</span>
+                    </label>
+                  )}
                   {m.unit === "m2" && <Row label={t("budget.waste")}><NumberField value={m.waste} min={0} max={100} digits={0} suffix="%" onChange={(v) => set({ waste: v })} /></Row>}
                 </div>
               </div>

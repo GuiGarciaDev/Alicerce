@@ -63,6 +63,9 @@ export interface WallFinish {
 
 export type OpeningType = "door" | "window";
 
+/** How a door opens: one hinged leaf, two hinged leaves, or panels sliding along the wall. */
+export type DoorStyle = "swing" | "double" | "sliding";
+
 export interface Opening {
   id: Id;
   wallId: Id;
@@ -73,8 +76,12 @@ export interface Opening {
   height: number;
   /** Height from floor to the bottom of the opening (0 for doors). */
   sill: number;
-  /** Door swing side / hinge mirror. */
+  /** Door opens to the other side of the wall (toward -normal instead of +normal). */
   flip: boolean;
+  /** Door hinge sits at the end of the opening farther from wall node `a`. */
+  hingeEnd?: boolean;
+  /** Doors only. Missing = "swing". */
+  style?: DoorStyle;
   materialId: Id;
 }
 
@@ -95,7 +102,22 @@ export interface Room {
   ceilingMaterialId?: Id | null;
   /** Open to the sky (balcony, yard): no ceiling, no roof, and its walls count as outside walls. */
   open?: boolean;
+  /** Where the user dragged the name label, relative to its automatic position. */
+  labelOffset?: Vec;
 }
+
+/** Free text placed on the 2D plan (notes, details). */
+export interface Note {
+  id: Id;
+  levelId: Id;
+  x: number;
+  y: number;
+  text: string;
+  /** Text size on screen. Missing = "m". */
+  size?: NoteSize;
+}
+
+export type NoteSize = "s" | "m" | "l";
 
 export type MaterialCategory = "floor" | "wall" | "finish" | "paint" | "ceiling" | "roof" | "door" | "window";
 export type MaterialUnit = "m2" | "un";
@@ -114,6 +136,8 @@ export interface Material {
   waste: number;
   /** Display color (hex). */
   color: string;
+  /** Doors: glazed, drawn see-through in 3D. */
+  glass?: boolean;
 }
 
 export interface PlanSettings {
@@ -149,6 +173,8 @@ export interface Plan {
   walls: Wall[];
   openings: Opening[];
   rooms: Room[];
+  /** Text notes on the 2D plan. Missing in plans saved before notes existed. */
+  notes?: Note[];
   materials: Material[];
   settings: PlanSettings;
 }
