@@ -7,6 +7,7 @@ import type { Level, Plan, Vec } from "../core/types";
 import { boundsOf } from "../core/geometry";
 import { isCurved, materialById, wallById } from "../core/plan";
 import { levelRooms } from "../core/rooms";
+import { faceBand, facePolyline, levelFaces } from "../core/finishes";
 import { rectFootprint, wallFrame, wallPieces } from "../core/wallGeometry";
 import { useStore } from "../store/store";
 import { useT } from "../i18n";
@@ -21,6 +22,45 @@ function extrude(fp: Vec[], z0: number, z1: number): THREE.BufferGeometry {
   g.rotateX(-Math.PI / 2);
   g.translate(0, z0, 0);
   return g;
+}
+
+const FINISH_GAP = 0.004;
+
+/**
+ * Thin vertical quads for the finished band of each wall face (tiles…), grouped by material.
+ * Plan (x, y) maps to three (x, z); height is three y.
+ */
+function finishGeometries(plan: Plan, level: Level, rooms: ReturnType<typeof levelRooms>) {
+  const byMat = new Map<string, number[]>();
+  const quad = (out: number[], p: Vec, q: Vec, z0: number, z1: number) => {
+    const y0 = level.elevation + z0;
+    const y1 = level.elevation + z1;
+    out.push(p.x, y0, p.y, q.x, y0, q.y, q.x, y1, q.y, p.x, y0, p.y, q.x, y1, q.y, p.x, y1, p.y);
+  };
+  for (const f of levelFaces(plan, level.id, rooms)) {
+    if (!f.finish.materialId) continue;
+    const w = wallById(plan, f.wallId)!;
+    const rects = faceBand(plan, w, f);
+    if (!rects.length) continue;
+    const out = byMat.get(f.finish.materialId) ?? [];
+    byMat.set(f.finish.materialId, out);
+    const off = w.thickness / 2 + FINISH_GAP;
+    if (isCurved(w)) {
+      const line = facePolyline(plan, w, f.side, off);
+      for (const r of rects) for (let i = 0; i < line.length - 1; i++) quad(out, line[i], line[i + 1], r.z0, r.z1);
+      continue;
+    }
+    const { a, u, n } = wallFrame(plan, w);
+    const k = f.side === "left" ? off : -off;
+    const at = (s: number): Vec => ({ x: a.x + u.x * s + n.x * k, y: a.y + u.y * s + n.y * k });
+    for (const r of rects) quad(out, at(r.s0), at(r.s1), r.z0, r.z1);
+  }
+  return [...byMat.entries()].map(([materialId, pos]) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return { materialId, geo: g };
+  });
 }
 
 function useDisposable<T extends { dispose: () => void }>(make: () => T, deps: unknown[]): T {
@@ -58,6 +98,11 @@ function LevelMesh({ plan, level, selectedKey }: { plan: Plan; level: Level; sel
     return { ...group, dispose: () => group.items.forEach((i) => { i.floor.dispose(); i.slab?.dispose(); }) };
   }, [rooms, plan, level]);
 
+  const finishes = useDisposable(() => {
+    const items = finishGeometries(plan, level, rooms);
+    return { items, dispose: () => items.forEach((i) => i.geo.dispose()) };
+  }, [plan, level, rooms]);
+
   const openings = useDisposable(() => {
     const items = plan.openings
       .map((o) => {
@@ -81,6 +126,11 @@ function LevelMesh({ plan, level, selectedKey }: { plan: Plan; level: Level; sel
       <mesh geometry={selected} castShadow>
         <meshStandardMaterial color="#0090ff" roughness={0.6} />
       </mesh>
+      {finishes.items.map((f) => (
+        <mesh key={f.materialId} geometry={f.geo} receiveShadow>
+          <meshStandardMaterial color={materialById(plan, f.materialId)?.color ?? "#cfe0e6"} roughness={0.35} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
       {floors.items.map((f) => (
         <group key={f.id}>
           <mesh geometry={f.floor} receiveShadow>

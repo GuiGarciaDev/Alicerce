@@ -19,10 +19,66 @@ export function defaultMaterials(): Material[] {
     { id: "mat_wall_brick", category: "wall", nameKey: "mat.wallBrick", unit: "m2", price: 85, waste: 5, color: "#f2f2f0" },
     { id: "mat_wall_block", category: "wall", nameKey: "mat.wallBlock", unit: "m2", price: 95, waste: 5, color: "#e4e4e2" },
     { id: "mat_wall_drywall", category: "wall", nameKey: "mat.wallDrywall", unit: "m2", price: 120, waste: 5, color: "#fafafa" },
+    ...defaultFinishMaterials(),
     { id: "mat_paint_acrylic", category: "paint", nameKey: "mat.paintAcrylic", unit: "m2", price: 25, waste: 0, color: "#ffffff" },
+    { ...EXTERIOR_PAINT },
+    ...defaultCeilingMaterials(),
+    ...defaultRoofMaterials(),
     { id: "mat_door_wood", category: "door", nameKey: "mat.doorWood", unit: "un", price: 650, waste: 0, color: "#8a6a4f" },
     { id: "mat_window_alu", category: "window", nameKey: "mat.windowAlu", unit: "un", price: 900, waste: 0, color: "#9fc6e6" },
   ];
+}
+
+export function defaultFinishMaterials(): Material[] {
+  return [
+    { id: "mat_finish_ceramic", category: "finish", nameKey: "mat.finishCeramic", unit: "m2", price: 60, waste: 10, color: "#cfe0e6" },
+    { id: "mat_finish_porcelain", category: "finish", nameKey: "mat.finishPorcelain", unit: "m2", price: 120, waste: 10, color: "#ddd5c8" },
+    { id: "mat_finish_stone", category: "finish", nameKey: "mat.finishStone", unit: "m2", price: 180, waste: 12, color: "#b5aa98" },
+  ];
+}
+
+const EXTERIOR_PAINT: Material = { id: "mat_paint_exterior", category: "paint", nameKey: "mat.paintExterior", unit: "m2", price: 32, waste: 0, color: "#efe9dd" };
+
+export function defaultCeilingMaterials(): Material[] {
+  return [
+    { id: "mat_ceiling_slab", category: "ceiling", nameKey: "mat.ceilingSlab", unit: "m2", price: 45, waste: 5, color: "#f7f7f5" },
+    { id: "mat_ceiling_plaster", category: "ceiling", nameKey: "mat.ceilingPlaster", unit: "m2", price: 75, waste: 8, color: "#fbfbfb" },
+    { id: "mat_ceiling_pvc", category: "ceiling", nameKey: "mat.ceilingPvc", unit: "m2", price: 60, waste: 10, color: "#f1f1ee" },
+  ];
+}
+
+export function defaultRoofMaterials(): Material[] {
+  return [
+    { id: "mat_roof_ceramic", category: "roof", nameKey: "mat.roofCeramic", unit: "m2", price: 180, waste: 10, color: "#b5653f" },
+    { id: "mat_roof_fiber", category: "roof", nameKey: "mat.roofFiber", unit: "m2", price: 110, waste: 10, color: "#a9aaa5" },
+    { id: "mat_roof_metal", category: "roof", nameKey: "mat.roofMetal", unit: "m2", price: 160, waste: 5, color: "#8b9196" },
+    { id: "mat_roof_slab", category: "roof", nameKey: "mat.roofSlab", unit: "m2", price: 140, waste: 5, color: "#9c9c98" },
+  ];
+}
+
+export const DEFAULT_ROOF = { materialId: "mat_roof_ceramic", slope: 35, overhang: 0.5 };
+
+/** Bring plans saved by older versions up to date (in place). */
+export function upgradePlan(plan: Plan): Plan {
+  const insertBefore = (category: Material["category"], items: Material[]) => {
+    const i = plan.materials.findIndex((m) => m.category === category);
+    plan.materials.splice(i < 0 ? plan.materials.length : i, 0, ...items);
+  };
+  if (!plan.materials.some((m) => m.category === "finish")) insertBefore("paint", defaultFinishMaterials());
+  if (!plan.materials.some((m) => m.category === "ceiling")) insertBefore("door", defaultCeilingMaterials());
+  if (!plan.materials.some((m) => m.category === "roof")) insertBefore("door", defaultRoofMaterials());
+  if (plan.settings.exteriorPaintMaterialId === undefined) {
+    if (!plan.materials.some((m) => m.id === EXTERIOR_PAINT.id)) {
+      const lastPaint = plan.materials.map((m) => m.category).lastIndexOf("paint");
+      plan.materials.splice(lastPaint < 0 ? plan.materials.length : lastPaint + 1, 0, { ...EXTERIOR_PAINT });
+    }
+    plan.settings.exteriorPaintMaterialId = EXTERIOR_PAINT.id;
+  }
+  if (!plan.settings.roof) plan.settings.roof = { ...DEFAULT_ROOF, materialId: plan.materials.some((m) => m.id === DEFAULT_ROOF.materialId) ? DEFAULT_ROOF.materialId : null };
+  // Rooms from before ceilings existed get the first ceiling material.
+  const ceiling = firstMaterial(plan, "ceiling")?.id ?? null;
+  for (const r of plan.rooms) if (r.ceilingMaterialId === undefined && !r.open) r.ceilingMaterialId = ceiling;
+  return plan;
 }
 
 export function createLevel(name: string, elevation: number, height = 2.8): Level {
@@ -45,6 +101,8 @@ export function createPlan(name = "Nova planta", levelName = "Térreo"): Plan {
       defaultWallThickness: 0.15,
       deductOpeningsMinArea: 0,
       paintMaterialId: "mat_paint_acrylic",
+      exteriorPaintMaterialId: EXTERIOR_PAINT.id,
+      roof: { ...DEFAULT_ROOF },
     },
   };
 }
@@ -119,6 +177,9 @@ function createNode(plan: Plan, levelId: Id, p: Vec): PlanNode {
   return n;
 }
 
+const copyFinishes = (w: Wall): Wall["finishes"] =>
+  w.finishes ? Object.fromEntries(Object.entries(w.finishes).map(([k, f]) => [k, f && { ...f }])) : undefined;
+
 /**
  * Split a straight wall at point p (assumed on the wall).
  * The original wall keeps its id for the a→p part; openings are redistributed.
@@ -131,6 +192,7 @@ export function splitWall(plan: Plan, wallId: Id, p: Vec): PlanNode {
   const node = existing ?? createNode(plan, w.levelId, p);
   const d = dist(a, node);
   const second: Wall = { ...w, id: uid("w"), a: node.id, b: w.b };
+  if (w.finishes) second.finishes = copyFinishes(w);
   w.b = node.id;
   plan.walls.push(second);
   for (const o of plan.openings) {
@@ -356,6 +418,9 @@ export function normalizeOpenings(prev: Plan, plan: Plan) {
     if (o.width > maxW) o.width = maxW;
     const half = o.width / 2 + OPENING_MARGIN;
     o.offset = Math.max(half, Math.min(L - half, o.offset));
+    // A lowered wall pulls its doors and windows down with it.
+    if (o.sill > w.height - 0.3) o.sill = Math.max(0, w.height - 0.3);
+    if (o.sill + o.height > w.height) o.height = Math.max(0.1, w.height - o.sill);
     keep.push(o);
   }
   if (keep.length !== plan.openings.length) plan.openings = keep;
@@ -399,6 +464,17 @@ export function joinWallsAtNode(plan: Plan, nodeId: Id): Id | null {
       o.wallId = w1.id;
     }
   }
+  // The joined wall runs x→y. Keep side finishes, flipping those of a wall that ran the other way.
+  const oriented = (w: Wall, sameWay: boolean) => {
+    const f = copyFinishes(w) ?? {};
+    return sameWay ? f : { left: f.right, right: f.left };
+  };
+  const f1 = oriented(w1, w1.b === nodeId);
+  const f2 = oriented(w2, w2.a === nodeId);
+  const left = f1.left ?? f2.left;
+  const right = f1.right ?? f2.right;
+  if (left || right) w1.finishes = { ...(left && { left }), ...(right && { right }) };
+  else delete w1.finishes;
   w1.a = x;
   w1.b = y;
   plan.walls = plan.walls.filter((w) => w.id !== w2.id);

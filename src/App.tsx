@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Editor2D } from "./editor2d/Editor2D";
 import { Viewer3D } from "./viewer3d/Viewer3D";
 import { useStore, type Layout, type Tab, type Tool } from "./store/store";
@@ -28,6 +28,14 @@ export function App() {
   const s = useStore();
   const level = s.plan.levels.find((l) => l.id === s.activeLevelId) ?? s.plan.levels[0];
   const total = useMemo(() => computeBudget(s.plan).total, [s.plan]);
+  // Phones: the side panel is a bottom sheet. It opens when something gets selected.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const hadSelection = useRef(false);
+  useEffect(() => {
+    const has = s.selection.length > 0;
+    if (has && !hadSelection.current) setSheetOpen(true);
+    hadSelection.current = has;
+  }, [s.selection]);
 
   useEffect(() => {
     document.documentElement.lang = s.locale;
@@ -66,7 +74,7 @@ export function App() {
 
         <div className="segmented" role="tablist">
           {(["2d", "split", "3d"] as Layout[]).map((l) => (
-            <button key={l} className={s.layout === l ? "is-on" : ""} onClick={() => s.setLayout(l)}>{t(`layout.${l}` as MsgKey)}</button>
+            <button key={l} className={`${s.layout === l ? "is-on" : ""} layout-${l}`} onClick={() => s.setLayout(l)}>{t(`layout.${l}` as MsgKey)}</button>
           ))}
         </div>
 
@@ -74,17 +82,20 @@ export function App() {
           <button className="icon-btn" title={`${t("action.undo")} (Ctrl+Z)`} disabled={!s.past.length} onClick={s.undo}><Icon name="undo" /></button>
           <button className="icon-btn" title={`${t("action.redo")} (Ctrl+Y)`} disabled={!s.future.length} onClick={s.redo}><Icon name="redo" /></button>
           <span className="divider" />
-          <button className="btn btn-outline btn-sm" onClick={() => s.setProjectsOpen(true)}><Icon name="folder" size={16} />{t("projects.button")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={newProject}><Icon name="file" size={16} />{t("action.new")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={newExampleProject}><Icon name="sparkle" size={16} />{t("action.example")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={importProjectFile}><Icon name="upload" size={16} />{t("action.import")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={exportPlanFile}><Icon name="download" size={16} />{t("action.export")}</button>
-          <div className="field field-compact">
-            <select aria-label={t("lang.label")} value={s.locale} onChange={(e) => s.setLocale(e.target.value as Locale)}>
-              <option value="pt-BR">PT-BR</option>
-              <option value="en-US">EN-US</option>
-            </select>
+          <button className="btn btn-outline btn-sm" onClick={() => s.setProjectsOpen(true)} title={t("projects.button")}><Icon name="folder" size={16} /><span className="btn-label">{t("projects.button")}</span></button>
+          <div className="header-secondary">
+            <button className="btn btn-ghost btn-sm" onClick={newProject} title={t("action.new")}><Icon name="file" size={16} /><span className="btn-label">{t("action.new")}</span></button>
+            <button className="btn btn-ghost btn-sm" onClick={newExampleProject} title={t("action.example")}><Icon name="sparkle" size={16} /><span className="btn-label">{t("action.example")}</span></button>
+            <button className="btn btn-ghost btn-sm" onClick={importProjectFile} title={t("action.import")}><Icon name="upload" size={16} /><span className="btn-label">{t("action.import")}</span></button>
+            <button className="btn btn-ghost btn-sm" onClick={exportPlanFile} title={t("action.export")}><Icon name="download" size={16} /><span className="btn-label">{t("action.export")}</span></button>
+            <div className="field field-compact">
+              <select aria-label={t("lang.label")} value={s.locale} onChange={(e) => s.setLocale(e.target.value as Locale)}>
+                <option value="pt-BR">PT-BR</option>
+                <option value="en-US">EN-US</option>
+              </select>
+            </div>
           </div>
+          <HeaderMore />
         </div>
       </header>
 
@@ -119,10 +130,11 @@ export function App() {
 
         <Toast />
         <ProjectsDialog />
-        <aside className="sidebar">
+        <aside className={`sidebar ${sheetOpen ? "is-open" : ""}`}>
+          <button className="sheet-handle" onClick={() => setSheetOpen(!sheetOpen)} aria-label={t(sheetOpen ? "sheet.collapse" : "sheet.expand")} aria-expanded={sheetOpen}><span /></button>
           <div className="tabs">
             {TABS.map((tab) => (
-              <button key={tab} className={s.tab === tab ? "is-on" : ""} onClick={() => s.setTab(tab)}>{t(`tab.${tab}` as MsgKey)}</button>
+              <button key={tab} className={s.tab === tab ? "is-on" : ""} onClick={() => { s.setTab(tab); setSheetOpen(true); }}>{t(`tab.${tab}` as MsgKey)}</button>
             ))}
           </div>
           <div className="sidebar-body">
@@ -131,12 +143,46 @@ export function App() {
             {s.tab === "budget" && <BudgetPanel />}
             {s.tab === "materials" && <MaterialsPanel />}
           </div>
-          <button className="sidebar-total" onClick={() => s.setTab("budget")}>
+          <button className="sidebar-total" onClick={() => { s.setTab("budget"); setSheetOpen(true); }}>
             <span className="mono-label">{t("budget.total")}</span>
             <span>{fmt.money(total)}</span>
           </button>
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** Phones: file and language actions in a menu, so the header fits. */
+function HeaderMore() {
+  const t = useT();
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [open]);
+  const run = (fn: () => unknown) => () => { setOpen(false); fn(); };
+  return (
+    <div className="header-more" ref={ref}>
+      <button className="icon-btn" aria-label={t("menu.more")} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>
+      {open && (
+        <div className="ctx-menu header-menu" role="menu">
+          <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(newProject)}><Icon name="file" size={16} />{t("action.new")}</button>
+          <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(newExampleProject)}><Icon name="sparkle" size={16} />{t("action.example")}</button>
+          <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(importProjectFile)}><Icon name="upload" size={16} />{t("action.import")}</button>
+          <button role="menuitem" className="ctx-item ctx-item-icon" onClick={run(exportPlanFile)}><Icon name="download" size={16} />{t("action.export")}</button>
+          <div className="ctx-sep" />
+          <div className="header-menu-lang">
+            {(["pt-BR", "en-US"] as Locale[]).map((l) => (
+              <button key={l} className={`ctx-item ${s.locale === l ? "is-on" : ""}`} onClick={run(() => s.setLocale(l))}>{l.toUpperCase()}</button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

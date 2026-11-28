@@ -1,4 +1,4 @@
-import type { Id, Opening, Plan, Vec } from "./types";
+import type { Id, Opening, Plan, Vec, WallFinish } from "./types";
 import { dist, pointInPolygon, projectOnSegment, v } from "./geometry";
 import { addOpening, addWall, createLevel, createPlan, isCurved, wallEnds } from "./plan";
 import { levelRooms, syncRooms } from "./rooms";
@@ -25,6 +25,21 @@ function nameRoomAt(plan: Plan, levelId: Id, p: Vec, name: string, floorMaterial
   const room = plan.rooms.find((r) => r.id === info.room.id)!;
   room.name = name;
   if (floorMaterialId) room.floorMaterialId = floorMaterialId;
+}
+
+function finishRoomAt(plan: Plan, levelId: Id, p: Vec, finish: WallFinish) {
+  const info = levelRooms(plan, levelId).find((r) => pointInPolygon(p, r.polygon));
+  if (info) plan.rooms.find((r) => r.id === info.room.id)!.wallFinish = finish;
+}
+
+/** Give the wall side through point q that faces the room at p its own finish. */
+function finishWallSideAt(plan: Plan, levelId: Id, p: Vec, q: Vec, finish: WallFinish) {
+  const info = levelRooms(plan, levelId).find((r) => pointInPolygon(p, r.polygon));
+  for (const s of info?.sides ?? []) {
+    const w = plan.walls.find((x) => x.id === s.wallId)!;
+    const [a, b] = wallEnds(plan, w);
+    if (projectOnSegment(q, a, b).d < 0.01) w.finishes = { ...w.finishes, [s.side]: finish };
+  }
 }
 
 /** A small two-story example house, so the app isn't empty on first visit. */
@@ -78,5 +93,19 @@ export function examplePlan(locale: Locale): Plan {
   nameRoomAt(plan, g, v(3, -0.5), pt ? "Varanda" : "Balcony", "mat_floor_cement");
   nameRoomAt(plan, u, v(3, 2), pt ? "Suíte" : "Suite", "mat_floor_laminate");
   nameRoomAt(plan, u, v(3, 6), pt ? "Escritório" : "Office", "mat_floor_laminate");
+
+  // The balcony is open to the sky: no ceiling, no roof, outside paint.
+  const balcony = levelRooms(plan, g).find((r) => pointInPolygon(v(3, -0.5), r.polygon));
+  if (balcony) Object.assign(plan.rooms.find((r) => r.id === balcony.room.id)!, { open: true, ceilingMaterialId: null });
+  // Plaster ceilings in the living room and the suite.
+  for (const [lvl, p] of [[g, v(3, 2)], [u, v(3, 2)]] as const) {
+    const info = levelRooms(plan, lvl).find((r) => pointInPolygon(p, r.polygon));
+    if (info) plan.rooms.find((r) => r.id === info.room.id)!.ceilingMaterialId = "mat_ceiling_plaster";
+  }
+
+  // Wall tiles: the bathroom up to the ceiling, the kitchen up to 1.5 m except the wall facing the living room.
+  finishRoomAt(plan, g, v(9, 6), { materialId: "mat_finish_ceramic", height: null });
+  finishRoomAt(plan, g, v(3, 6), { materialId: "mat_finish_porcelain", height: 1.5 });
+  finishWallSideAt(plan, g, v(3, 6), v(1.5, 4.5), { materialId: null, height: null });
   return plan;
 }

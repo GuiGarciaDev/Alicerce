@@ -41,6 +41,22 @@ export interface Wall {
   thickness: number;
   height: number;
   materialId: Id;
+  /**
+   * Per-side finish overrides. A side without an override follows the room on that side
+   * (or gets paint only when there is no room there, e.g. outside the house).
+   */
+  finishes?: Partial<Record<WallSide, WallFinish>>;
+}
+
+/** "left" is the side to the left of a→b (the +perp direction), "right" the other one. */
+export type WallSide = "left" | "right";
+
+/** What covers one face of a wall. */
+export interface WallFinish {
+  /** A "finish" material (tiles, stone…) applied from the floor up. null = paint only. */
+  materialId: Id | null;
+  /** Height of the tiled band in meters; null = up to the top of the wall. Paint covers the rest. */
+  height: number | null;
 }
 
 export type OpeningType = "door" | "window";
@@ -71,9 +87,15 @@ export interface Room {
   /** Manual rooms: the polygon. */
   polygon?: Vec[];
   floorMaterialId: Id;
+  /** Finish of the room's walls (each wall side can override it). Missing = paint only. */
+  wallFinish?: WallFinish;
+  /** Ceiling lining (plaster, PVC…). null/missing = none. */
+  ceilingMaterialId?: Id | null;
+  /** Open to the sky (balcony, yard): no ceiling, no roof, and its walls count as outside walls. */
+  open?: boolean;
 }
 
-export type MaterialCategory = "floor" | "wall" | "paint" | "door" | "window";
+export type MaterialCategory = "floor" | "wall" | "finish" | "paint" | "ceiling" | "roof" | "door" | "window";
 export type MaterialUnit = "m2" | "un";
 
 export interface Material {
@@ -98,8 +120,21 @@ export interface PlanSettings {
   defaultWallThickness: number;
   /** Openings smaller than this (m²) are NOT deducted from wall area. 0 = deduct all. */
   deductOpeningsMinArea: number;
-  /** Paint applied to both faces of every wall. null = no paint line in the budget. */
+  /** Paint for indoor wall faces not covered by a finish. null = no paint line in the budget. */
   paintMaterialId: Id | null;
+  /** Paint for outdoor wall faces (no room, or an open room, on that side). null = none. */
+  exteriorPaintMaterialId: Id | null;
+  roof: RoofSettings;
+}
+
+/** Simple roof estimate: covered area not under another floor, sloped, plus eaves. */
+export interface RoofSettings {
+  /** null = no roof in the budget. */
+  materialId: Id | null;
+  /** Slope in percent (35 = 35 cm up per meter). */
+  slope: number;
+  /** Eaves overhang past the outside walls, m. */
+  overhang: number;
 }
 
 export interface Plan {

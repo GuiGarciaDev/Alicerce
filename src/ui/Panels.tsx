@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Material, MaterialCategory, Plan } from "../core/types";
+import type { Material, MaterialCategory, Plan, Room } from "../core/types";
 import { createLevel, deleteLevel, isCurved, materialById, sortedLevels, uid, wallById, wallLength, wallOpenings, fitOpeningOffset } from "../core/plan";
 import { levelRooms } from "../core/rooms";
 import { computeBudget, wallNetArea } from "../core/costs";
@@ -7,6 +7,7 @@ import { useStore } from "../store/store";
 import { deleteSelection, mergeSelectedRooms } from "../store/actions";
 import { useFormat, useT, type MsgKey } from "../i18n";
 import { Icon, NumberField, Row, Stat, TextField } from "./controls";
+import { RoomsFinishRow, RoomWallsSection, WallSidesSection } from "./FinishControls";
 
 export function useMatName() {
   const t = useT();
@@ -19,6 +20,21 @@ function MaterialSelect({ plan, category, value, onChange, placeholder }: { plan
     <div className="field">
       <select value={value} onChange={(e) => e.target.value && onChange(e.target.value)}>
         {!value && <option value="">{placeholder ?? "—"}</option>}
+        {plan.materials.filter((m) => m.category === category).map((m) => <option key={m.id} value={m.id}>{name(m)}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** Material select with a "none" choice (stored as null). */
+function OptionalMaterialSelect({ plan, category, value, noneLabel, onChange, placeholder }: { plan: Plan; category: MaterialCategory; value: string | null | undefined; noneLabel: string; onChange: (id: string | null) => void; placeholder?: string }) {
+  const name = useMatName();
+  const NONE = "__none";
+  return (
+    <div className="field">
+      <select value={value === undefined ? "" : value ?? NONE} onChange={(e) => e.target.value && onChange(e.target.value === NONE ? null : e.target.value)}>
+        {value === undefined && <option value="">{placeholder ?? "—"}</option>}
+        <option value={NONE}>{noneLabel}</option>
         {plan.materials.filter((m) => m.category === category).map((m) => <option key={m.id} value={m.id}>{name(m)}</option>)}
       </select>
     </div>
@@ -65,6 +81,7 @@ export function PropertiesPanel() {
         </Row>
         <Row label={t("prop.material")}><MaterialSelect plan={plan} category="wall" value={w.materialId} onChange={(id) => set({ materialId: id })} /></Row>
         {isCurved(w) && <p className="hint">{t("prop.curvedNoOpenings")}</p>}
+        <WallSidesSection plan={plan} wallId={w.id} rooms={rooms} />
       </div>
     );
   }
@@ -112,6 +129,8 @@ export function PropertiesPanel() {
           <Stat label={t("prop.cost")} value={fmt.money(info.netArea * (1 + (m?.waste ?? 0) / 100) * (m?.price ?? 0))} />
         </div>
         <Row label={t("prop.floor")}><MaterialSelect plan={plan} category="floor" value={r.floorMaterialId} onChange={(id) => set({ floorMaterialId: id })} /></Row>
+        <CeilingSection plan={plan} room={r} netArea={info.netArea} onChange={set} />
+        <RoomWallsSection plan={plan} info={info} rooms={rooms} />
       </div>
     );
   }
@@ -130,6 +149,35 @@ export function PropertiesPanel() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** Room ceiling: open to the sky, or a ceiling lining. */
+function CeilingSection({ plan, room, netArea, onChange }: { plan: Plan; room: Room; netArea: number; onChange: (patch: Partial<Room>) => void }) {
+  const t = useT();
+  const fmt = useFormat();
+  const c = materialById(plan, room.ceilingMaterialId);
+  return (
+    <>
+      <h4 className="mono-label section-label">{t("ceiling.title")}</h4>
+      <label className="check-row">
+        <input type="checkbox" checked={!!room.open} onChange={(e) => onChange({ open: e.target.checked })} />
+        {t("ceiling.open")}
+      </label>
+      {room.open ? <p className="hint">{t("ceiling.openHint")}</p> : (
+        <>
+          <Row label={t("ceiling.material")}>
+            <OptionalMaterialSelect plan={plan} category="ceiling" value={room.ceilingMaterialId ?? null} noneLabel={t("ceiling.none")} onChange={(id) => onChange({ ceilingMaterialId: id })} />
+          </Row>
+          {c && (
+            <div className="stats">
+              <Stat label={t("budget.ceilingArea")} value={fmt.m2(netArea)} />
+              <Stat label={t("ceiling.cost")} value={fmt.money(netArea * (1 + c.waste / 100) * c.price)} />
+            </div>
+          )}
+        </>
+      )}
+    </>
   );
 }
 
@@ -152,6 +200,8 @@ function MultiPanel() {
   const roomInfos = rooms.filter((r) => roomIds.has(r.room.id));
   const openings = plan.openings.filter((o) => ids("opening").has(o.id));
   const nodes = ids("node").size;
+  const ceilings = roomInfos.map((r) => r.room.ceilingMaterialId ?? null);
+  const sameCeiling = ceilings.length && ceilings.every((x) => x === ceilings[0]) ? ceilings[0] : undefined;
   const same = <T,>(xs: T[]) => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : undefined);
 
   const counts: [string, number][] = [
@@ -183,6 +233,17 @@ function MultiPanel() {
           </div>
           <Row label={t("prop.floor")}>
             <MaterialSelect plan={plan} category="floor" value={same(roomInfos.map((r) => r.room.floorMaterialId)) ?? ""} onChange={setRooms} placeholder={t("multi.mixed")} />
+          </Row>
+          <RoomsFinishRow plan={plan} roomIds={roomIds} />
+          <Row label={t("ceiling.material")}>
+            <OptionalMaterialSelect
+              plan={plan}
+              category="ceiling"
+              value={sameCeiling}
+              noneLabel={t("ceiling.none")}
+              placeholder={t("multi.mixed")}
+              onChange={(id) => apply((d) => { for (const r of d.rooms) if (roomIds.has(r.id)) r.ceilingMaterialId = id; })}
+            />
           </Row>
           {roomInfos.length >= 2 && (
             <>
@@ -284,10 +345,11 @@ export function BudgetPanel() {
       <div className="total-card">
         <span className="mono-label">{t("budget.total")}</span>
         <span className="total-value">{fmt.money(budget.total)}</span>
-        <div className="stats stats-3">
+        <div className="stats">
+          <Stat label={t("budget.builtArea")} value={fmt.m2(built)} />
           <Stat label={t("budget.floorArea")} value={fmt.m2(budget.floorArea)} />
           <Stat label={t("budget.wallArea")} value={fmt.m2(budget.wallArea)} />
-          <Stat label={t("budget.builtArea")} value={fmt.m2(built)} />
+          <Stat label={t("budget.roofArea")} value={fmt.m2(plan.settings.roof.materialId ? budget.roof.area : 0)} />
         </div>
       </div>
 
@@ -318,10 +380,10 @@ export function BudgetPanel() {
                 <tr key={r.roomId}>
                   <td>
                     <div className="cell-name">{r.name}</div>
-                    <div className="cell-sub">{levelName(r.levelId)} · {name(r.material)}</div>
+                    <div className="cell-sub">{[levelName(r.levelId), name(r.material), r.ceiling && name(r.ceiling), r.finishArea > 0 && `${t("finish.covered").toLowerCase()} ${fmt.m2(r.finishArea)}`].filter(Boolean).join(" · ")}</div>
                   </td>
                   <td className="num">{fmt.m2(r.netArea)}</td>
-                  <td className="num strong">{fmt.money(r.cost)}</td>
+                  <td className="num strong">{fmt.money(r.cost + r.finishCost + r.ceilingCost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -333,13 +395,28 @@ export function BudgetPanel() {
       <Row label={t("budget.deductMin")}><NumberField value={plan.settings.deductOpeningsMinArea} min={0} max={20} suffix="m²" onChange={(v) => apply((d) => { d.settings.deductOpeningsMinArea = v; })} /></Row>
       <p className="hint">{t("budget.deductHint")}</p>
       <Row label={t("budget.paint")}>
-        <div className="field">
-          <select value={plan.settings.paintMaterialId ?? ""} onChange={(e) => apply((d) => { d.settings.paintMaterialId = e.target.value || null; })}>
-            <option value="">{t("budget.noPaint")}</option>
-            {plan.materials.filter((m) => m.category === "paint").map((m) => <option key={m.id} value={m.id}>{name(m)}</option>)}
-          </select>
-        </div>
+        <OptionalMaterialSelect plan={plan} category="paint" value={plan.settings.paintMaterialId} noneLabel={t("budget.noPaint")} onChange={(id) => apply((d) => { d.settings.paintMaterialId = id; })} />
       </Row>
+      <Row label={t("budget.exteriorPaint")}>
+        <OptionalMaterialSelect plan={plan} category="paint" value={plan.settings.exteriorPaintMaterialId} noneLabel={t("budget.noPaint")} onChange={(id) => apply((d) => { d.settings.exteriorPaintMaterialId = id; })} />
+      </Row>
+
+      <h4 className="mono-label section-label">{t("budget.roofTitle")}</h4>
+      <Row label={t("budget.roofMaterial")}>
+        <OptionalMaterialSelect plan={plan} category="roof" value={plan.settings.roof.materialId} noneLabel={t("budget.noRoof")} onChange={(id) => apply((d) => { d.settings.roof.materialId = id; })} />
+      </Row>
+      {plan.settings.roof.materialId && (
+        <>
+          <Row label={t("budget.slope")}><NumberField value={plan.settings.roof.slope} min={0} max={200} digits={0} suffix="%" onChange={(v) => apply((d) => { d.settings.roof.slope = v; })} /></Row>
+          <Row label={t("budget.overhang")}><NumberField value={plan.settings.roof.overhang} min={0} max={3} suffix="m" onChange={(v) => apply((d) => { d.settings.roof.overhang = v; })} /></Row>
+          <div className="stats">
+            <Stat label={t("budget.roofArea")} value={fmt.m2(budget.roof.area)} />
+            <Stat label={t("budget.cost")} value={fmt.money(budget.lines.find((l) => l.category === "roof")?.subtotal ?? 0)} />
+          </div>
+          <span className="hint">{t("budget.roofDetail").replace("{plan}", fmt.num(budget.roof.planArea)).replace("{factor}", fmt.num(budget.roof.slopeFactor, 3))}</span>
+        </>
+      )}
+      <p className="hint">{t("budget.roofHint")}</p>
       <p className="hint disclaimer">{t("budget.disclaimer")}</p>
     </div>
   );
@@ -347,7 +424,7 @@ export function BudgetPanel() {
 
 // ---------------------------------------------------------------------------
 
-const CATEGORIES: MaterialCategory[] = ["floor", "wall", "paint", "door", "window"];
+const CATEGORIES: MaterialCategory[] = ["floor", "wall", "finish", "paint", "ceiling", "roof", "door", "window"];
 
 export function MaterialsPanel() {
   const t = useT();
@@ -356,7 +433,9 @@ export function MaterialsPanel() {
   const apply = useStore((s) => s.apply);
 
   const inUse = (id: string) =>
-    plan.walls.some((w) => w.materialId === id) || plan.openings.some((o) => o.materialId === id) || plan.rooms.some((r) => r.floorMaterialId === id) || plan.settings.paintMaterialId === id;
+    plan.walls.some((w) => w.materialId === id) || plan.openings.some((o) => o.materialId === id) || plan.rooms.some((r) => r.floorMaterialId === id || r.wallFinish?.materialId === id || r.ceilingMaterialId === id) ||
+    plan.settings.exteriorPaintMaterialId === id || plan.settings.roof.materialId === id ||
+    plan.walls.some((w) => w.finishes?.left?.materialId === id || w.finishes?.right?.materialId === id) || plan.settings.paintMaterialId === id;
 
   return (
     <div className="panel">

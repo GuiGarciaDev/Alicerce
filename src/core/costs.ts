@@ -1,6 +1,8 @@
 import type { Id, Material, MaterialCategory, Plan } from "./types";
 import { materialById, wallLength, wallOpenings } from "./plan";
 import { levelRooms } from "./rooms";
+import { faceAreas, levelFaces } from "./finishes";
+import { roofEstimate, type RoofEstimate } from "./roof";
 
 export interface BudgetLine {
   key: string;
@@ -20,7 +22,15 @@ export interface RoomCost {
   name: string;
   netArea: number;
   material: Material | undefined;
+  /** Floor cost. */
   cost: number;
+  /** Area of the room's walls covered by a finish (tiles…), m². */
+  finishArea: number;
+  /** Cost of that finish. */
+  finishCost: number;
+  ceiling: Material | undefined;
+  /** Ceiling cost (0 for open rooms or rooms without a ceiling lining). */
+  ceilingCost: number;
 }
 
 export interface Budget {
@@ -29,6 +39,15 @@ export interface Budget {
   total: number;
   floorArea: number;
   wallArea: number;
+  /** Wall area covered by finishes (tiles, stone…), m². */
+  finishArea: number;
+  /** Wall area painted, m² (indoor + outdoor). */
+  paintArea: number;
+  /** Outdoor part of paintArea, m². */
+  exteriorPaintArea: number;
+  /** Ceiling lining area, m². */
+  ceilingArea: number;
+  roof: RoofEstimate;
   /** Built area per level (area inside wall centerlines), m². */
   builtArea: Record<Id, number>;
 }
@@ -62,6 +81,7 @@ export function computeBudget(plan: Plan): Budget {
   const rooms: RoomCost[] = [];
   const builtArea: Record<Id, number> = {};
   let floorArea = 0;
+  let ceilingArea = 0;
   for (const level of plan.levels) {
     let built = 0;
     for (const info of levelRooms(plan, level.id)) {
@@ -69,7 +89,12 @@ export function computeBudget(plan: Plan): Budget {
       addQty("floor", info.room.floorMaterialId, info.netArea);
       floorArea += info.netArea;
       built += info.grossArea;
-      rooms.push({ roomId: info.room.id, levelId: level.id, name: info.room.name, netArea: info.netArea, material: m, cost: lineCost(m, info.netArea).cost });
+      const ceiling = info.room.open ? undefined : materialById(plan, info.room.ceilingMaterialId);
+      if (ceiling) {
+        addQty("ceiling", ceiling.id, info.netArea);
+        ceilingArea += info.netArea;
+      }
+      rooms.push({ roomId: info.room.id, levelId: level.id, name: info.room.name, netArea: info.netArea, material: m, cost: lineCost(m, info.netArea).cost, finishArea: 0, finishCost: 0, ceiling, ceilingCost: ceiling ? lineCost(ceiling, info.netArea).cost : 0 });
     }
     builtArea[level.id] = built;
   }
@@ -79,12 +104,39 @@ export function computeBudget(plan: Plan): Budget {
     const net = wallNetArea(plan, w.id);
     wallArea += net;
     addQty("wall", w.materialId, net);
-    if (plan.settings.paintMaterialId) addQty("paint", plan.settings.paintMaterialId, net * 2);
+  }
+
+  // Wall faces: the finished band (tiles…) and paint on the rest.
+  let finishArea = 0;
+  let paintArea = 0;
+  let exteriorPaintArea = 0;
+  const wallsById = new Map(plan.walls.map((w) => [w.id, w]));
+  for (const level of plan.levels) {
+    for (const face of levelFaces(plan, level.id)) {
+      const w = wallsById.get(face.wallId)!;
+      const a = faceAreas(plan, w, face);
+      paintArea += a.paint;
+      if (face.outdoor) exteriorPaintArea += a.paint;
+      const paint = face.outdoor ? plan.settings.exteriorPaintMaterialId : plan.settings.paintMaterialId;
+      if (paint) addQty("paint", paint, a.paint);
+      if (face.finish.materialId && a.finish > 0) {
+        finishArea += a.finish;
+        addQty("finish", face.finish.materialId, a.finish);
+        const rc = face.roomId ? rooms.find((r) => r.roomId === face.roomId) : undefined;
+        if (rc) {
+          rc.finishArea += a.finish;
+          rc.finishCost += lineCost(materialById(plan, face.finish.materialId), a.finish).cost;
+        }
+      }
+    }
   }
 
   for (const o of plan.openings) addQty(o.type, o.materialId, 1);
 
-  const order: MaterialCategory[] = ["floor", "wall", "paint", "door", "window"];
+  const roof = roofEstimate(plan);
+  if (plan.settings.roof.materialId && roof.area > 0) addQty("roof", plan.settings.roof.materialId, roof.area);
+
+  const order: MaterialCategory[] = ["floor", "wall", "finish", "paint", "ceiling", "roof", "door", "window"];
   const lines: BudgetLine[] = [...acc.entries()]
     .map(([key, x]) => {
       const m = materialById(plan, x.materialId);
@@ -94,5 +146,5 @@ export function computeBudget(plan: Plan): Budget {
     .filter((l) => l.quantity > 1e-9)
     .sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
 
-  return { lines, rooms, total: lines.reduce((s, l) => s + l.subtotal, 0), floorArea, wallArea, builtArea };
+  return { lines, rooms, total: lines.reduce((s, l) => s + l.subtotal, 0), floorArea, wallArea, finishArea, paintArea, exteriorPaintArea, ceilingArea, roof, builtArea };
 }

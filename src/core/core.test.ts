@@ -241,3 +241,207 @@ describe("thumbnail", () => {
     expect((svg.match(/<polygon/g) ?? []).length).toBe(5); // 4 walls + 1 room
   });
 });
+
+describe("wall finishes", () => {
+  const room = () => {
+    const plan = createPlan();
+    rect(plan, 0, 0, 4, 4);
+    syncRooms(plan, (n) => `R${n}`);
+    return plan;
+  };
+  const finishLine = (plan: Plan) => computeBudget(plan).lines.find((l) => l.category === "finish");
+  const paintQty = (plan: Plan) => computeBudget(plan).lines.filter((l) => l.category === "paint").reduce((q, l) => q + l.quantity, 0);
+
+  it("knows which wall side faces the room, along the inner surface", async () => {
+    const { levelFaces } = await import("./finishes");
+    const plan = room();
+    const faces = levelFaces(plan, plan.levels[0].id);
+    expect(faces.length).toBe(8);
+    const inside = faces.filter((f) => f.roomId);
+    expect(inside.length).toBe(4);
+    for (const f of inside) expect(f.length).toBeCloseTo(3.85);
+    // The inner side's offset points into the room.
+    const { facePolyline } = await import("./finishes");
+    for (const f of inside) {
+      const w = plan.walls.find((x) => x.id === f.wallId)!;
+      const mid = facePolyline(plan, w, f.side, 0.5);
+      const p = v((mid[0].x + mid[mid.length - 1].x) / 2, (mid[0].y + mid[mid.length - 1].y) / 2);
+      expect(p.x > 0 && p.x < 4 && p.y > 0 && p.y < 4).toBe(true);
+    }
+  });
+
+  it("paints everything when there is no finish", () => {
+    const plan = room();
+    expect(finishLine(plan)).toBeUndefined();
+    // Inner faces use the trimmed length, outer faces the centerline.
+    expect(paintQty(plan)).toBeCloseTo((4 * 3.85 + 4 * 4) * 2.8);
+  });
+
+  it("tiles a room's walls up to the ceiling or up to a height", () => {
+    const plan = room();
+    plan.rooms[0].wallFinish = { materialId: "mat_finish_ceramic", height: null };
+    expect(finishLine(plan)!.quantity).toBeCloseTo(4 * 3.85 * 2.8);
+    expect(paintQty(plan)).toBeCloseTo(4 * 4 * 2.8);
+    plan.rooms[0].wallFinish = { materialId: "mat_finish_ceramic", height: 1.5 };
+    expect(finishLine(plan)!.quantity).toBeCloseTo(4 * 3.85 * 1.5);
+    expect(paintQty(plan)).toBeCloseTo(4 * 4 * 2.8 + 4 * 3.85 * 1.3);
+    const b = computeBudget(plan);
+    expect(b.rooms[0].finishArea).toBeCloseTo(4 * 3.85 * 1.5);
+  });
+
+  it("only deducts the part of a window inside the tiled band", () => {
+    const plan = room();
+    const w = plan.walls[0];
+    addOpening(plan, w.id, "window", 2); // 1.2 × 1.2, sill 1.0
+    plan.rooms[0].wallFinish = { materialId: "mat_finish_ceramic", height: 1.5 };
+    expect(finishLine(plan)!.quantity).toBeCloseTo(4 * 3.85 * 1.5 - 1.2 * 0.5);
+    // Paint: outer faces lose the whole window, the inner face loses the part above the band.
+    expect(paintQty(plan)).toBeCloseTo(4 * 4 * 2.8 - 1.44 + 4 * 3.85 * 1.3 - 1.2 * 0.7);
+  });
+
+  it("lets one wall side differ from the room (e.g. an untiled laundry wall)", async () => {
+    const { levelFaces } = await import("./finishes");
+    const plan = room();
+    plan.rooms[0].wallFinish = { materialId: "mat_finish_ceramic", height: null };
+    const f = levelFaces(plan, plan.levels[0].id).find((x) => x.roomId)!;
+    plan.walls.find((w) => w.id === f.wallId)!.finishes = { [f.side]: { materialId: null, height: null } };
+    expect(finishLine(plan)!.quantity).toBeCloseTo(3 * 3.85 * 2.8);
+    // An outside face can get a finish too.
+    const out = levelFaces(plan, plan.levels[0].id).find((x) => !x.roomId)!;
+    plan.walls.find((w) => w.id === out.wallId)!.finishes = { [out.side]: { materialId: "mat_finish_stone", height: 1 } };
+    expect(computeBudget(plan).lines.find((l) => l.material?.id === "mat_finish_stone")!.quantity).toBeCloseTo(4);
+  });
+
+  it("keeps side overrides when walls are split and joined", async () => {
+    const { splitWallInHalf, joinWallsAtNode } = await import("./plan");
+    const plan = createPlan();
+    const L = plan.levels[0].id;
+    const [id] = addWall(plan, L, v(0, 0), v(4, 0), spec);
+    plan.walls[0].finishes = { left: { materialId: "mat_finish_ceramic", height: 1.2 } };
+    const node = splitWallInHalf(plan, id)!;
+    expect(plan.walls.every((w) => w.finishes?.left?.height === 1.2)).toBe(true);
+    // Reverse one half, then join: the joined wall still has the finish on the same physical side.
+    const second = plan.walls.find((w) => w.id !== id)!;
+    [second.a, second.b] = [second.b, second.a];
+    second.finishes = { right: second.finishes!.left };
+    plan.walls[0].finishes = undefined;
+    joinWallsAtNode(plan, node);
+    const w = plan.walls[0];
+    const a = plan.nodes.find((n) => n.id === w.a)!;
+    const side = a.x < 1 ? "left" : "right";
+    expect(w.finishes?.[side]?.materialId).toBe("mat_finish_ceramic");
+  });
+
+  it("cuts doors and windows out of the tiled band", async () => {
+    const { bandRects } = await import("./finishes");
+    const plan = createPlan();
+    const [id] = addWall(plan, plan.levels[0].id, v(0, 0), v(5, 0), spec);
+    const w = plan.walls.find((x) => x.id === id)!;
+    addOpening(plan, id, "door", 1); // 0.8 × 2.1
+    addOpening(plan, id, "window", 3.5); // 1.2 × 1.2, sill 1.0
+    const rects = bandRects(plan, w, 0, 5, 1.5);
+    const area = rects.reduce((s, r) => s + (r.s1 - r.s0) * (r.z1 - r.z0), 0);
+    expect(area).toBeCloseTo(5 * 1.5 - 0.8 * 1.5 - 1.2 * 0.5);
+  });
+});
+
+describe("wall height", () => {
+  it("pulls windows down when their wall gets lower", async () => {
+    const { normalizeOpenings } = await import("./plan");
+    const plan = createPlan();
+    const [id] = addWall(plan, plan.levels[0].id, v(0, 0), v(4, 0), spec);
+    addOpening(plan, id, "window", 2); // sill 1.0, height 1.2
+    const prev = structuredClone(plan);
+    plan.walls[0].height = 0.9;
+    normalizeOpenings(prev, plan);
+    const o = plan.openings[0];
+    expect(o.sill).toBeCloseTo(0.6);
+    expect(o.sill + o.height).toBeLessThanOrEqual(0.9 + 1e-9);
+    expect(Math.max(...wallPieces(plan, plan.walls[0]).map((p) => p.z1))).toBeLessThanOrEqual(0.9 + 1e-9);
+  });
+});
+
+describe("old plans", () => {
+  it("get the wall finish materials when opened", async () => {
+    const { upgradePlan } = await import("./plan");
+    const plan = createPlan();
+    plan.materials = plan.materials.filter((m) => m.category !== "finish");
+    upgradePlan(plan);
+    expect(plan.materials.filter((m) => m.category === "finish").length).toBe(3);
+    upgradePlan(plan);
+    expect(plan.materials.filter((m) => m.category === "finish").length).toBe(3);
+  });
+});
+
+describe("paint, ceilings and roof", () => {
+  const room = () => {
+    const plan = createPlan();
+    rect(plan, 0, 0, 4, 4);
+    syncRooms(plan, (n) => `R${n}`);
+    return plan;
+  };
+  const qty = (plan: Plan, id: string) => computeBudget(plan).lines.find((l) => l.material?.id === id)?.quantity ?? 0;
+
+  it("uses exterior paint on outside faces and interior paint inside", () => {
+    const plan = room();
+    expect(qty(plan, "mat_paint_acrylic")).toBeCloseTo(4 * 3.85 * 2.8);
+    expect(qty(plan, "mat_paint_exterior")).toBeCloseTo(4 * 4 * 2.8);
+    // An open room (balcony) counts as outside.
+    plan.rooms[0].open = true;
+    expect(qty(plan, "mat_paint_acrylic")).toBeCloseTo(0);
+    expect(qty(plan, "mat_paint_exterior")).toBeCloseTo((4 * 3.85 + 4 * 4) * 2.8);
+  });
+
+  it("prices each room's ceiling by its usable area", () => {
+    const plan = room();
+    expect(plan.rooms[0].ceilingMaterialId).toBe("mat_ceiling_slab");
+    plan.rooms[0].ceilingMaterialId = "mat_ceiling_plaster";
+    expect(qty(plan, "mat_ceiling_plaster")).toBeCloseTo(3.85 * 3.85);
+    plan.rooms[0].ceilingMaterialId = null;
+    expect(qty(plan, "mat_ceiling_plaster")).toBe(0);
+  });
+
+  it("estimates a one-floor roof with slope and eaves", async () => {
+    const { roofEstimate } = await import("./roof");
+    const plan = room();
+    plan.settings.roof = { materialId: "mat_roof_ceramic", slope: 0, overhang: 0.5 };
+    let r = roofEstimate(plan);
+    expect(r.levels[0].exposed).toBeCloseTo(16);
+    expect(r.levels[0].eaves).toBeCloseTo(16);
+    expect(r.area).toBeCloseTo(16 + 16 * 0.5);
+    plan.settings.roof.slope = 35;
+    r = roofEstimate(plan);
+    expect(r.area).toBeCloseTo(24 * Math.sqrt(1 + 0.35 ** 2));
+    expect(qty(plan, "mat_roof_ceramic")).toBeCloseTo(r.area);
+    plan.rooms[0].open = true;
+    expect(roofEstimate(plan).area).toBe(0);
+  });
+
+  it("only roofs the part of a floor that the floor above doesn't cover", async () => {
+    const { examplePlan } = await import("./example");
+    const { roofEstimate } = await import("./roof");
+    const plan = examplePlan("en-US");
+    plan.settings.roof = { materialId: "mat_roof_ceramic", slope: 0, overhang: 0 };
+    const r = roofEstimate(plan);
+    const [ground, upper] = r.levels;
+    expect(ground.exposed).toBeCloseTo(80 - 48, 0);
+    expect(upper.exposed).toBeCloseTo(48, 0);
+    // Ground floor eaves: the outside walls not under the upper floor (4 + 8 + 4 m).
+    expect(ground.eaves).toBeCloseTo(16, 1);
+    expect(upper.eaves).toBeCloseTo(28, 1);
+  });
+
+  it("upgrades old plans with exterior paint, ceilings and a roof", async () => {
+    const { upgradePlan } = await import("./plan");
+    const plan = room() as Plan & { settings: Record<string, unknown> };
+    plan.materials = plan.materials.filter((m) => m.category !== "ceiling" && m.category !== "roof" && m.id !== "mat_paint_exterior");
+    delete (plan.settings as Partial<Plan["settings"]>).exteriorPaintMaterialId;
+    delete (plan.settings as Partial<Plan["settings"]>).roof;
+    delete plan.rooms[0].ceilingMaterialId;
+    upgradePlan(plan);
+    expect(plan.settings.exteriorPaintMaterialId).toBe("mat_paint_exterior");
+    expect(plan.materials.some((m) => m.id === "mat_paint_exterior")).toBe(true);
+    expect(plan.settings.roof.materialId).toBe("mat_roof_ceramic");
+    expect(plan.rooms[0].ceilingMaterialId).toBe("mat_ceiling_slab");
+  });
+});

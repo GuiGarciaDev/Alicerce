@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { produce } from "immer";
-import type { Id, Plan } from "../core/types";
-import { createPlan, normalizeOpenings, uid } from "../core/plan";
+import type { Id, Plan, WallSide } from "../core/types";
+import { createPlan, normalizeOpenings, uid, upgradePlan } from "../core/plan";
 import { syncRooms } from "../core/rooms";
 import { examplePlan } from "../core/example";
 import { translate, type Locale } from "../i18n/messages";
@@ -48,6 +48,9 @@ interface State {
   /** Short message shown as a toast. */
   notice: { text: string; at: number } | null;
   notify: (text: string) => void;
+  /** Wall face pointed at in a panel, highlighted in the 2D view. */
+  hoverFace: { wallId: Id; side: WallSide } | null;
+  setHoverFace: (f: { wallId: Id; side: WallSide } | null) => void;
 
   /** Id of the open project in the browser's project list. */
   projectId: Id;
@@ -66,6 +69,8 @@ interface State {
   apply: (fn: (draft: Plan) => void, opts?: { transient?: boolean }) => void;
   startGesture: () => void;
   endGesture: () => void;
+  /** Throw away the changes made since startGesture. */
+  cancelGesture: () => void;
   undo: () => void;
   redo: () => void;
   setTool: (t: Tool) => void;
@@ -107,6 +112,8 @@ export const useStore = create<State>()(
       fitRequest: 0,
       notice: null,
       notify: (text) => set({ notice: { text, at: Date.now() } }),
+      hoverFace: null,
+      setHoverFace: (hoverFace) => set({ hoverFace }),
 
       projectId: uid("p"),
       savedPlan: null,
@@ -116,7 +123,7 @@ export const useStore = create<State>()(
       markSaved: (savedPlan) => set({ savedPlan }),
       bumpProjects: () => set({ projectsVersion: get().projectsVersion + 1 }),
       openPlan: (p, projectId = uid("p")) => {
-        const next = withRooms(p, get().locale);
+        const next = withRooms(produce(p, (d) => { upgradePlan(d); }), get().locale);
         set({
           plan: next,
           projectId,
@@ -142,6 +149,10 @@ export const useStore = create<State>()(
         }
       },
       startGesture: () => set({ gestureBase: get().plan }),
+      cancelGesture: () => {
+        const { gestureBase } = get();
+        if (gestureBase) set({ plan: gestureBase, gestureBase: null, selection: pruneSelection(gestureBase, get().selection) });
+      },
       endGesture: () => {
         const { gestureBase, plan, past } = get();
         if (gestureBase && gestureBase !== plan) set({ past: [...past, gestureBase].slice(-HISTORY_LIMIT), future: [] });
@@ -163,7 +174,7 @@ export const useStore = create<State>()(
       setLayout: (layout) => set({ layout }),
       setTab: (tab) => set({ tab }),
       setLocale: (locale) => set({ locale }),
-      setActiveLevel: (activeLevelId) => set({ activeLevelId, selection: [] }),
+      setActiveLevel: (activeLevelId) => set({ activeLevelId, selection: [], hoverFace: null }),
       select: (items, mode = "replace") => {
         const list = items ? (Array.isArray(items) ? items : [items]) : [];
         const cur = get().selection;
@@ -174,7 +185,7 @@ export const useStore = create<State>()(
           next = cur.filter((c) => !list.some((i) => sameItem(c, i)));
           for (const i of list) if (!cur.some((c) => sameItem(c, i))) next.push(i);
         }
-        set(next.length ? { selection: next, tab: "properties" } : { selection: next });
+        set(next.length ? { selection: next, tab: "properties", hoverFace: null } : { selection: next, hoverFace: null });
       },
       newPlan: () => {
         const { locale } = get();
@@ -189,7 +200,8 @@ export const useStore = create<State>()(
       merge: (persisted, current) => {
         const p = persisted as Partial<State> | undefined;
         if (!p?.plan || p.plan.schemaVersion !== 1) return current;
-        return { ...current, ...p, activeLevelId: validLevel(p.plan, p.activeLevelId ?? "") };
+        const plan = produce(p.plan, (d) => { upgradePlan(d); });
+        return { ...current, ...p, plan, activeLevelId: validLevel(plan, p.activeLevelId ?? "") };
       },
     },
   ),

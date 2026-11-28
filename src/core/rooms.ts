@@ -1,5 +1,5 @@
-import type { Id, Plan, Room, Vec } from "./types";
-import { area, interiorPoint, offsetPolygonInward, perimeter, pointInPolygon, signedArea } from "./geometry";
+import type { Id, Plan, Room, Vec, WallSide } from "./types";
+import { area, dist, interiorPoint, offsetPolygonInward, perimeter, pointInPolygon, signedArea } from "./geometry";
 import { canJoinAtNode, deleteWall, firstMaterial, joinWallsAtNode, uid, wallPoints } from "./plan";
 
 /** Faces smaller than this (m²) are ignored (slivers, wall gaps). */
@@ -15,6 +15,18 @@ export interface Face {
   perimeter: number;
   /** Walls bounding this face. */
   wallIds: Id[];
+  /** The wall faces that look into this face, along the inner wall surface. */
+  sides: FaceSide[];
+}
+
+/** One wall face seen from inside a room. */
+export interface FaceSide {
+  wallId: Id;
+  side: WallSide;
+  /** Length of the inner wall surface (corners trimmed), m. */
+  length: number;
+  /** The inner surface as a polyline, from the room's polygon. */
+  points: Vec[];
 }
 
 interface HalfEdge {
@@ -35,6 +47,7 @@ interface HalfEdge {
  */
 export function detectFaces(plan: Plan, levelId: Id): Face[] {
   const walls = plan.walls.filter((w) => w.levelId === levelId);
+  const wallA = new Map(walls.map((w) => [w.id, w.a]));
   const edges: HalfEdge[] = [];
   for (const w of walls) {
     const pts = wallPoints(plan, w);
@@ -72,8 +85,10 @@ export function detectFaces(plan: Plan, levelId: Id): Face[] {
 
     const polygon: Vec[] = [];
     const thick: number[] = [];
+    const runs: { edge: number; start: number; count: number }[] = [];
     for (const idx of loop) {
       const pts = edges[idx].points;
+      runs.push({ edge: idx, start: polygon.length, count: pts.length - 1 });
       for (let j = 0; j < pts.length - 1; j++) {
         polygon.push({ x: pts[j].x, y: pts[j].y });
         thick.push(edges[idx].thickness);
@@ -88,7 +103,16 @@ export function detectFaces(plan: Plan, levelId: Id): Face[] {
     const netPolygon = offsetPolygonInward(polygon, thick.map((t) => t / 2));
     const netArea = area(netPolygon);
     if (netArea < MIN_ROOM_AREA || netArea > gross + 1e-6) continue;
-    faces.push({ polygon, netPolygon, grossArea: gross, netArea, perimeter: perimeter(netPolygon), wallIds: [...new Set(loop.map((i) => edges[i].wallId))] });
+    // Positive signed area means the face lies on the +perp side of every half-edge,
+    // i.e. on the wall's "left" for half-edges running a→b.
+    const sides: FaceSide[] = runs.map((r) => {
+      const e = edges[r.edge];
+      const points = Array.from({ length: r.count + 1 }, (_, k) => netPolygon[(r.start + k) % netPolygon.length]);
+      let length = 0;
+      for (let k = 0; k < points.length - 1; k++) length += dist(points[k], points[k + 1]);
+      return { wallId: e.wallId, side: e.from === wallA.get(e.wallId) ? "left" : "right", length, points };
+    });
+    faces.push({ polygon, netPolygon, grossArea: gross, netArea, perimeter: perimeter(netPolygon), wallIds: [...new Set(loop.map((i) => edges[i].wallId))], sides });
   }
   return faces;
 }
@@ -102,6 +126,7 @@ function angleOf(pts: Vec[]): number {
 export interface RoomInfo {
   room: Room;
   wallIds: Id[];
+  sides: FaceSide[];
   polygon: Vec[];
   netPolygon: Vec[];
   grossArea: number;
@@ -118,7 +143,7 @@ export function levelRooms(plan: Plan, levelId: Id, faces = detectFaces(plan, le
     if (room.levelId !== levelId) continue;
     if (room.source === "manual" && room.polygon && room.polygon.length >= 3) {
       const a = area(room.polygon);
-      out.push({ room, wallIds: [], polygon: room.polygon, netPolygon: room.polygon, grossArea: a, netArea: a, perimeter: perimeter(room.polygon), label: interiorPoint(room.polygon) });
+      out.push({ room, wallIds: [], sides: [], polygon: room.polygon, netPolygon: room.polygon, grossArea: a, netArea: a, perimeter: perimeter(room.polygon), label: interiorPoint(room.polygon) });
       continue;
     }
     if (!room.anchor) continue;
@@ -181,6 +206,7 @@ export function syncRooms(plan: Plan, defaultName: (n: number) => string) {
           source: "auto",
           anchor,
           floorMaterialId: firstMaterial(plan, "floor")?.id ?? "",
+          ceilingMaterialId: firstMaterial(plan, "ceiling")?.id ?? null,
         });
       }
     }

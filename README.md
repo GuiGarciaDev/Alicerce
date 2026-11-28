@@ -19,6 +19,16 @@ measures them (e.g. "Bedroom — 16 m²") and estimates the cost (e.g. floor 89 
 - Budget by material and by room, with waste %, editable prices and opening-deduction rules
 - Multi-selection (Shift/Ctrl+click, AutoCAD-style box select), bulk editing and a right-click menu
 - Merge adjacent rooms (removes the walls between them)
+- **Wall finishes**: tile a room's walls (up to the ceiling or up to a height) and paint the rest;
+  any single wall side can differ from its room — e.g. one untiled laundry wall — or get a finish
+  of its own outside. Shown as a lining in 2D, a colored band in 3D, and priced in the budget
+- Each wall side shows exactly what it gets: the finish, full height or a custom height, and the
+  tiled and painted areas
+- Interior and exterior paint as separate materials (outside faces and open rooms get exterior paint)
+- Ceilings per room (painted slab, plaster, PVC…) and rooms open to the sky (balconies, yards)
+- Roof estimate: covered area not under another floor, plus eaves, corrected for the slope
+- Works on phones and tablets: bottom sheet panel, pinch to zoom, two-finger pan, long-press menu,
+  and "drag to aim, lift to place" drawing with a finger
 - **My projects**: every plan is saved automatically in the browser (IndexedDB) with a list to
   open, rename, duplicate and delete projects
 - Undo/redo, export/import `.alicerce.json` files
@@ -72,6 +82,7 @@ views of it. All lengths are in meters. Plan (x, y) maps to three.js (x, z).
 - Doors and windows only go on straight walls.
 - Curved walls don't split other walls where they cross them (draw them corner-to-corner).
 - Prices are example values for planning, not quotes.
+- The roof is a budget estimate (no roof shapes or 3D roof yet), and it assumes each floor sits within the floor below.
 - Projects live in one browser on one computer; clearing site data deletes them. Export a file to back up or move a plan.
 
 ## License

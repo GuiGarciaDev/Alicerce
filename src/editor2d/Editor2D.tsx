@@ -3,6 +3,7 @@ import type { Id, Plan, Vec } from "../core/types";
 import { segmentIntersection, add, boundsOf, dist, len, norm, pointInPolygon, projectOnSegment, scale, signedOffsetFromChord, snapTo, sub, v, curvePoints, curveLength, bulgeFromSagitta, cross } from "../core/geometry";
 import { addOpening, addWall, fitOpeningOffset, isCurved, levelBelow, materialById, mergeNodeIfOverlapping, nodeById, OPENING_DEFAULTS, uid, wallById, wallEnds, wallLength } from "../core/plan";
 import { levelRooms, type RoomInfo } from "../core/rooms";
+import { facePolyline, faceSpan, finishHeight, levelFaces, type WallFace } from "../core/finishes";
 import { openingFootprint, wallFootprint, wallFrame } from "../core/wallGeometry";
 import { useStore, sameItem, type Item } from "../store/store";
 import { ContextMenu, buildMenu, type MenuState } from "./ContextMenu";
@@ -60,9 +61,17 @@ export function Editor2D() {
   const spaceDown = useRef(false);
   const userMoved = useRef(false);
   const shiftDown = useRef(false);
+  // Touch: fingers on the canvas, pinch state, a pending tap for drawing tools, long press for the menu.
+  const touches = useRef(new Map<number, { sx: number; sy: number }>());
+  const pinch = useRef<{ d0: number; mid0: { sx: number; sy: number }; view0: View } | null>(null);
+  const afterPinch = useRef(false);
+  const tap = useRef<{ sx: number; sy: number } | null>(null);
+  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const level = plan.levels.find((l) => l.id === levelId) ?? plan.levels[0];
   const rooms = useMemo(() => levelRooms(plan, level.id), [plan, level.id]);
+  const faces = useMemo(() => levelFaces(plan, level.id, rooms), [plan, level.id, rooms]);
+  const hoverFace = useStore((s) => s.hoverFace);
   const below = levelBelow(plan, level.id);
 
   // ---- view helpers --------------------------------------------------------
@@ -196,6 +205,10 @@ export function Editor2D() {
 
   function openMenu(e: React.PointerEvent) {
     const { sx, sy } = local(e);
+    openMenuAt(sx, sy);
+  }
+
+  function openMenuAt(sx: number, sy: number) {
     const world = toW(sx, sy);
     const target = hit(world);
     let sel = useStore.getState().selection;
@@ -235,7 +248,7 @@ export function Editor2D() {
     const count = plan.rooms.filter((r) => r.levelId === level.id).length + 1;
     const id = uid("r");
     apply((pl) => {
-      pl.rooms.push({ id, levelId: level.id, name: `${t("room.default")} ${count}`, source: "manual", polygon: points, floorMaterialId: pl.materials.find((m) => m.category === "floor")?.id ?? "" });
+      pl.rooms.push({ id, levelId: level.id, name: `${t("room.default")} ${count}`, source: "manual", polygon: points, floorMaterialId: pl.materials.find((m) => m.category === "floor")?.id ?? "", ceilingMaterialId: pl.materials.find((m) => m.category === "ceiling")?.id ?? null });
     });
     select({ kind: "room", id });
   }
@@ -246,25 +259,66 @@ export function Editor2D() {
     return { sx: e.clientX - r.left, sy: e.clientY - r.top };
   };
 
+  /** Drop whatever the first finger started (a drag, a box, a pending tap). */
+  function cancelInteraction() {
+    const dr = drag.current;
+    if (dr && (dr.kind === "node" || dr.kind === "move" || dr.kind === "opening")) useStore.getState().cancelGesture();
+    if (dr?.kind === "marquee") setMarquee(null);
+    drag.current = null;
+    tap.current = null;
+    if (longPress.current) clearTimeout(longPress.current);
+    longPress.current = null;
+  }
+
+  function startPinch() {
+    cancelInteraction();
+    const [a, b] = [...touches.current.values()];
+    pinch.current = { d0: Math.max(1, Math.hypot(b.sx - a.sx, b.sy - a.sy)), mid0: { sx: (a.sx + b.sx) / 2, sy: (a.sy + b.sy) / 2 }, view0: view };
+    afterPinch.current = true;
+    userMoved.current = true;
+  }
+
   function onPointerDown(e: React.PointerEvent) {
     shiftDown.current = e.shiftKey;
     const { sx, sy } = local(e);
     const raw = toW(sx, sy);
     userMoved.current = true;
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
 
     setMenu(null);
+    if (e.pointerType === "touch") {
+      touches.current.set(e.pointerId, { sx, sy });
+      if (touches.current.size === 2) return startPinch();
+      if (touches.current.size > 2 || afterPinch.current) return;
+      if (tool !== "select" && tool !== "pan") {
+        // Drawing with a finger: drag to aim (the preview follows), lift to place.
+        tap.current = { sx, sy };
+        hover(raw);
+        return;
+      }
+      if (tool === "select") {
+        longPress.current = setTimeout(() => {
+          longPress.current = null;
+          if (touches.current.size !== 1) return;
+          cancelInteraction();
+          openMenuAt(sx, sy);
+        }, 550);
+      }
+    }
     if (e.button === 1 || e.button === 2 || tool === "pan" || spaceDown.current) {
       // Right button: a click opens the context menu, a drag pans.
       drag.current = { kind: "pan", sx, sy, view, right: e.button === 2, moved: false };
       return;
     }
     if (e.button !== 0) return;
+    primaryAction(raw, sx, sy, e.shiftKey || e.ctrlKey || e.metaKey);
+  }
 
+  /** What a click (or a finger lifted) does with the current tool. */
+  function primaryAction(raw: Vec, sx: number, sy: number, multi: boolean) {
     switch (tool) {
       case "select": {
         const h = hit(raw);
-        const multi = e.shiftKey || e.ctrlKey || e.metaKey;
         if (!h) {
           if (!multi) select(null);
           drag.current = { kind: "marquee", sx, sy, cx: sx, cy: sy, additive: multi };
@@ -274,6 +328,7 @@ export function Editor2D() {
         const already = selection.some((i) => sameItem(i, h));
         const items = already ? selection : [h];
         if (!already) select(h);
+        else useStore.getState().setTab("properties");
         useStore.getState().startGesture();
         if (items.length === 1 && h.kind === "node") drag.current = { kind: "node", id: h.id };
         else if (items.length === 1 && h.kind === "opening") drag.current = { kind: "opening", id: h.id };
@@ -322,6 +377,26 @@ export function Editor2D() {
     shiftDown.current = e.shiftKey;
     const { sx, sy } = local(e);
     const raw = toW(sx, sy);
+    if (e.pointerType === "touch" && touches.current.has(e.pointerId)) {
+      const start = touches.current.get(e.pointerId)!;
+      if (longPress.current && Math.hypot(sx - start.sx, sy - start.sy) > 8) {
+        clearTimeout(longPress.current);
+        longPress.current = null;
+      }
+      if (pinch.current) {
+        touches.current.set(e.pointerId, { sx, sy });
+        const [a, b] = [...touches.current.values()];
+        const pc = pinch.current;
+        const d = Math.max(1, Math.hypot(b.sx - a.sx, b.sy - a.sy));
+        const mid = { sx: (a.sx + b.sx) / 2, sy: (a.sy + b.sy) / 2 };
+        const s2 = Math.max(8, Math.min(600, pc.view0.s * (d / pc.d0)));
+        const wx = pc.mid0.sx / pc.view0.s + pc.view0.ox;
+        const wy = pc.mid0.sy / pc.view0.s + pc.view0.oy;
+        setView({ s: s2, ox: wx - mid.sx / s2, oy: wy - mid.sy / s2 });
+        return;
+      }
+      if (afterPinch.current) return;
+    }
     const dr = drag.current;
     if (dr?.kind === "pan") {
       if (!dr.moved && Math.hypot(sx - dr.sx, sy - dr.sy) < 4) return;
@@ -380,7 +455,11 @@ export function Editor2D() {
       return;
     }
 
-    // Hover / previews
+    hover(raw);
+  }
+
+  /** Previews that follow the pointer (or the finger, when aiming before lifting it). */
+  function hover(raw: Vec) {
     if (tool === "wall") {
       const s = snap(raw, draft.wallStart);
       setDraft((d) => ({ ...d, cursor: s.p, snap: s }));
@@ -406,6 +485,23 @@ export function Editor2D() {
   }
 
   function onPointerUp(e: React.PointerEvent) {
+    if (e.pointerType === "touch") {
+      touches.current.delete(e.pointerId);
+      if (longPress.current) { clearTimeout(longPress.current); longPress.current = null; }
+      if (touches.current.size < 2) pinch.current = null;
+      if (afterPinch.current) {
+        if (touches.current.size === 0) afterPinch.current = false;
+        return;
+      }
+      if (tap.current) {
+        tap.current = null;
+        if (e.type === "pointerup") {
+          const { sx, sy } = local(e);
+          primaryAction(toW(sx, sy), sx, sy, false);
+        }
+        return;
+      }
+    }
     const dr = drag.current;
     drag.current = null;
     if (!dr) return;
@@ -490,6 +586,17 @@ export function Editor2D() {
   const selectedWall = selection.length === 1 && selection[0].kind === "wall" ? wallById(plan, selection[0].id) : undefined;
   const selectedNode = selection.length === 1 && selection[0].kind === "node" ? nodeById(plan, selection[0].id) : undefined;
 
+  /** Line just inside a wall face, used to draw its finish. */
+  function faceLine(f: WallFace): Vec[] {
+    const w = wallById(plan, f.wallId)!;
+    const off = Math.max(0, w.thickness / 2 - 0.03);
+    if (isCurved(w)) return facePolyline(plan, w, f.side, off);
+    const { a, u, n } = wallFrame(plan, w);
+    const [s0, s1] = faceSpan(plan, w, f);
+    const k = f.side === "left" ? off : -off;
+    return [v(a.x + u.x * s0 + n.x * k, a.y + u.y * s0 + n.y * k), v(a.x + u.x * s1 + n.x * k, a.y + u.y * s1 + n.y * k)];
+  }
+
   function roomFill(r: RoomInfo) {
     return materialById(plan, r.room.floorMaterialId)?.color ?? "#eee";
   }
@@ -546,7 +653,7 @@ export function Editor2D() {
 
   return (
     <div ref={wrapRef} className="editor2d">
-      <svg ref={svgRef} width={size.w} height={size.h} style={{ cursor: cursorStyle }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerLeave={() => setDraft((d) => ({ ...d, hoverOpening: null }))} onContextMenu={(e) => e.preventDefault()} onDoubleClick={() => setDraft((d) => ({ ...d, wallStart: null, chainFirst: null }))}>
+      <svg ref={svgRef} width={size.w} height={size.h} style={{ cursor: cursorStyle }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerLeave={() => setDraft((d) => ({ ...d, hoverOpening: null }))} onContextMenu={(e) => e.preventDefault()} onDoubleClick={() => setDraft((d) => ({ ...d, wallStart: null, chainFirst: null }))}>
         <g>{gridLines}</g>
 
         {/* Level below as a ghost, for alignment */}
@@ -567,6 +674,20 @@ export function Editor2D() {
           const selected = isSel("wall", w.id);
           return <polygon key={w.id} points={pts(wallFootprint(plan, w))} className={selected ? "wall wall-selected" : "wall"} />;
         })}
+
+        {/* Wall finishes: a lining inside the wall on each finished side (dashed when it stops below the ceiling) */}
+        <g pointerEvents="none">
+          {faces.map((f) => {
+            if (!f.finish.materialId) return null;
+            const w = wallById(plan, f.wallId)!;
+            const full = finishHeight(f.finish, w.height) >= w.height - 1e-6;
+            return <polyline key={`${f.wallId}:${f.side}`} points={pts(faceLine(f))} fill="none" stroke={materialById(plan, f.finish.materialId)?.color ?? "#cfe0e6"} strokeWidth={Math.max(2, 0.05 * view.s)} strokeDasharray={full ? undefined : `${Math.max(4, 0.15 * view.s)} ${Math.max(3, 0.08 * view.s)}`} />;
+          })}
+          {hoverFace && (() => {
+            const f = faces.find((x) => x.wallId === hoverFace.wallId && x.side === hoverFace.side);
+            return f ? <polyline points={pts(faceLine(f))} fill="none" stroke={ACCENT} strokeWidth={Math.max(3, 0.06 * view.s)} strokeLinecap="round" /> : null;
+          })()}
+        </g>
 
         {/* Openings */}
         {plan.openings.filter((o) => wallById(plan, o.wallId)?.levelId === level.id).map((o) => renderOpening(plan, o.id))}
