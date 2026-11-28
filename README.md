@@ -19,6 +19,11 @@
 </p>
 
 <p align="center">
+  <a href="https://alicerce-sigma.vercel.app/"><b>Open Alicerce →</b></a><br>
+  <sub>alicerce-sigma.vercel.app · free, nothing to install</sub>
+</p>
+
+<p align="center">
   <img width="900" alt="Alicerce in split view: a two-story house with a curved balcony in the 2D editor on the left, the same house in 3D in the middle, and the list of rooms with their areas on the right" src="media/split-view.png"><br>
   <sub>Split view: the 2D plan and the 3D model are two views of the same plan, and both update as you draw</sub>
 </p>
@@ -116,7 +121,7 @@
 
 ## Getting started
 
-You need **[Node.js](https://nodejs.org) 18 or newer**.
+To just use it, open **[alicerce-sigma.vercel.app](https://alicerce-sigma.vercel.app/)**. To run it locally or work on the code, you need **[Node.js](https://nodejs.org) 18 or newer**.
 
 ```bash
 git clone https://github.com/GuiGarciaDev/Alicerce.git
@@ -135,7 +140,7 @@ Then open **http://localhost:5173**. To try it right away, click **Load example*
 | `npm run build` | Builds a static site into `dist/` |
 | `npm run preview` | Serves the built site locally |
 
-The build is a plain static site. You can host `dist/` anywhere (GitHub Pages, Netlify, any web server).
+The build is a plain static site. The live version is deployed on [Vercel](https://vercel.com) from `main`, but `dist/` can be hosted anywhere (GitHub Pages, Netlify, any web server).
 
 ---
 
@@ -196,7 +201,7 @@ A plan is one JSON document (see `src/core/types.ts`). The 2D editor and the 3D 
 
 ### Where your projects are stored
 
-Projects are kept in your browser's IndexedDB, on this computer only. Clearing the site's data deletes them, so use **Export file** to back up a plan or move it to another browser.
+Projects are kept in your browser's IndexedDB, on this computer only, and never sent to a server (the live site only serves the app's files). Clearing the site's data deletes them, so use **Export file** to back up a plan or move it to another browser.
 
 ---
 

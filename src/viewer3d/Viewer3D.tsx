@@ -1,3 +1,4 @@
+import "./threeLogging";
 import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls } from "@react-three/drei";
@@ -198,7 +199,8 @@ export function Viewer3D() {
 
   return (
     <div className="viewer3d">
-      <Canvas shadows dpr={[1, 2]} camera={{ fov: 40, position: [14, 14, 18] }} gl={{ antialias: true, preserveDrawingBuffer: true }}>
+      {/* "percentage" = PCFShadowMap. three r183 removed PCFSoftShadowMap (R3F's default for `shadows`) and warned on every mount. */}
+      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 40, position: [14, 14, 18] }} gl={{ antialias: true, preserveDrawingBuffer: true }}>
         <color attach="background" args={["#f9f9f9"]} />
         <hemisphereLight args={["#ffffff", "#d9d9d9", 1.1]} />
         <directionalLight position={[12, 22, 9]} intensity={1.7} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-25} shadow-camera-right={25} shadow-camera-top={25} shadow-camera-bottom={-25} shadow-bias={-0.0004} />
